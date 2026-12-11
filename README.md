@@ -1,0 +1,99 @@
+# Hozin SpongeBob Mod — Root Injector (BFBB + Cosmic Shake)
+
+Satu APK injector root untuk dua game SpongeBob Unreal Engine 4 di Android:
+**SpongeBob SquarePants: Battle for Bikini Bottom — Rehydrated** (`com.hg.bfbb`)
+dan **SpongeBob SquarePants: The Cosmic Shake** (`com.hg.cosmicshake`).
+
+Menu mod tampil **di dalam game** (Dear ImGui, render lewat hook `eglSwapBuffers`,
+input sentuh) — bukan overlay View Android. Inject lewat ptrace remote `dlopen`
+(pola hozin-hcr-mod). Payload native (C++) memanggil fungsi CheatManager bawaan
+game yang sudah terbukti ada di disassembly.
+
+> **SYARAT: HP HARUS ROOT.** Tanpa root tidak bisa inject (ptrace + tulis file
+> sebagai root). HP yang dipakai saat ini belum root — tes perangkat belum bisa
+> dilakukan. Semua status "terbukti" di bawah artinya **terbukti di disassembly
+> (statis)**, bukan terbukti jalan di perangkat.
+
+## Cara pakai
+
+1. Install APK, beri izin notifikasi bila diminta.
+2. Pastikan game terinstal (BFBB / Cosmic Shake).
+3. Ketuk tombol **Main** di kartu game:
+   - Game belum jalan: aplikasi meluncurkan game → auto-inject begitu
+     `libUE4.so` muncul → menu ImGui **otomatis muncul** di dalam game.
+   - Game sudah jalan: inject langsung. Bila payload sudah ter-inject,
+     menu ImGui ditampilkan lagi (tanpa inject dua kali).
+4. Di dalam game: pakai menu (scroll ke bawah, kategori bisa dilipat).
+   Tombol kuning **SP** (bisa di-drag) memunculkan lagi menu bila disembunyikan.
+5. Bila game dibuka dari luar aplikasi, WatchService auto-inject sendiri
+   (toggle "Auto-inject" di layar utama).
+
+Bila inject gagal: status jelas tampil di layar utama + log (jangan diam-diam
+gagal). Salin diagnosis lewat tombol "Salin Diagnosis".
+
+## Fitur per game
+
+Lihat [docs/FITUR.md](docs/FITUR.md) untuk matriks lengkap + status bukti.
+
+**BFBB** — God Mode (SetInvincibility, terbukti), tambah Shiny/Spatula/Sock/
+Nyawa, bunuh semua musuh, buka semua level + ability, Fly, Ghost (noclip),
+Kamera Debug, Slomo, ESP musuh, Teleport, Level Select.
+
+**Cosmic Shake** — God Mode (flag `bBlockAllDamage` di DamageReceiver,
+terbukti statis, **perlu tes perangkat**), buka semua kostum + ability,
+tambah Doubloon, teleport ke POI / awal level, Fly, Ghost, Kamera Debug,
+Slomo, ESP musuh, Teleport, Level Select.
+
+**Tidak ada / tidak dipalsukan:**
+- **Aimbot** — eksperimental, nonaktif di menu (hanya via `cmd.json`
+  `aimbot_eksperimental`), belum terbukti. Tidak ada aim-assist bawaan.
+- **Attack range** — PENDING RE, tidak diimplementasikan (tidak ada satu
+  nilai range; butuh RE kode hit-check serangan).
+- **Mission-state editing** — PENDING RE (Level Select + teleport saja).
+- `UCheatManager::Fly`/`Ghost` — **STUB KOSONG** (satu `ret`), tidak dipakai.
+  Fly benar = `SetMovementMode(Flying)`; TCS tambahan via `UPL_FlyCheat`.
+
+## Cara build
+
+```bash
+./gradlew assembleDebug   # CI: .github/workflows/android.yml
+```
+
+Butuh: JDK 17, Android SDK (platform 34, build-tools 34.0.0),
+NDK 25.2.9519653, CMake 3.22.1. Dependensi native diambil saat build
+(FetchContent): **Dobby** (commit `5dfc854`, + 5 patch NDK — pola HCR)
+dan **Dear ImGui v1.91.9b** (pin). Tidak ada file game/APK/`.so` di repo,
+tidak ada keystore/password.
+
+## Arsitektur singkat
+
+- `app/src/main/cpp/injector/injector.c` — ptrace remote dlopen (pakai ulang HCR).
+- `app/src/main/cpp/payload/` — `payload.cpp` (worker thread, pattern-scan,
+  toggle, ESP), `scanner.cpp`, `patterns_bfbb.h` / `patterns_tcs.h` (pola
+  byte hasil ekstraksi dari `libUE4.so` kedua game — semua UNIK terverifikasi),
+  `addr_verify.h` (verifikasi VA+byte untuk `StaticClass<T>` yang polanya
+  tidak unik), `imgui_menu.cpp` (render + input sentuh), `game_profiles.h`,
+  `ue_types.h`, `shared_state.h`.
+- `app/src/main/java/com/hozinking/spbobmod/` — MainActivity (2 kartu game +
+  tombol Main), ModInjector (alur Main/inject/probe), WatchService
+  (auto-inject 2 game), GameInfo (SHA-256 `libUE4.so`), RootUtil, LogSaver.
+- Protokol JSON (prefix `spbob_mod_*`): `spbob_mod_cmd.json` (perintah),
+  `spbob_mod_config.json`, `spbob_mod_status.json` (heartbeat ~2 dtk),
+  `spbob_mod_boot.json`, `spbob_mod_crash.json` — pola HCR.
+
+## Performa
+
+Payload ringan (lihat `notes.md`): buffer statis, tanpa alokasi besar di
+loop render/frame, tanpa log spam per frame, polling toggle 0,5 detik,
+menu digambar hanya saat terbuka, ESP hanya saat aktif (max 64 kotak),
+semua hook/patch fail-safe (pola tidak cocok = jangan patch, laporkan).
+
+## Status
+
+- v1.0.0 (kode): proyek lengkap, **belum pernah dikompilasi penuh**
+  (Android SDK tidak ada di mesin ini; NDK tersedia — kompilasi native
+  parsial saja). CI adalah bukti build penuh. Tes perangkat: menunggu HP root.
+- Ghidra BFBB masih berjalan saat proyek ini dibuat; hasilnya dilipat nanti.
+
+Lihat [notes.md](notes.md) untuk catatan build lengkap (dipakai ulang vs baru,
+keputusan, masalah compile, yang belum terverifikasi, langkah selanjutnya).
