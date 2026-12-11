@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.SpBobMod" parent="android:Theme.Material">
+        <item name="android:colorPrimary">@color/sponge_yellow</item>
+        <item name="android:colorPrimaryDark">@color/sponge_yellow_dark</item>
+        <item name="android:colorAccent">@color/sponge_yellow</item>
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:textColorPrimary">@color/text</item>
+    </style>
+</resources>
