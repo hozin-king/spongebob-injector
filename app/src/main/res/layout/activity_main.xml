@@ -1,0 +1,308 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Layar utama: dua kartu game (BFBB + Cosmic Shake) dengan tombol "Main",
+     toggle cadangan, status payload, dan log. Menu utama ada di DALAM game
+     (ImGui) — yang di sini hanya kontrol cadangan + diagnosis. -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg"
+    android:padding="12dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/app_name"
+            android:textColor="@color/sponge_yellow"
+            android:textSize="24sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvRoot"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Root: mengecek..."
+            android:textColor="@color/text" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Ketuk Main: game diluncurkan (bila belum jalan) lalu auto-inject — menu ImGui muncul sendiri di dalam game. Bila game sudah jalan, Main inject langsung; bila sudah ter-inject, menu ditampilkan lagi."
+            android:textColor="@color/text_dim"
+            android:textSize="13sp" />
+
+        <!-- ====== KARTU BFBB ====== -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@color/card"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="SpongeBob BFBB"
+                android:textColor="@color/text"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvGameBfbb"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="mengecek game terinstal..."
+                android:textColor="@color/text_dim"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btnMainBfbb"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:backgroundTint="@color/sponge_yellow"
+                android:text="Main — BFBB"
+                android:textColor="@color/black" />
+
+            <TextView
+                android:id="@+id/tvStateBfbb"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text=""
+                android:textColor="@color/text_dim"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <!-- ====== KARTU COSMIC SHAKE ====== -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@color/card"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="SpongeBob Cosmic Shake"
+                android:textColor="@color/text"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvGameTcs"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="mengecek game terinstal..."
+                android:textColor="@color/text_dim"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btnMainTcs"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:backgroundTint="@color/sponge_yellow"
+                android:text="Main — Cosmic Shake"
+                android:textColor="@color/black" />
+
+            <TextView
+                android:id="@+id/tvStateTcs"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text=""
+                android:textColor="@color/text_dim"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <!-- ====== TOGGLE CADANGAN ====== -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Toggle cadangan (bila menu ImGui di dalam game belum bisa disentuh)"
+            android:textColor="@color/text"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <Switch
+            android:id="@+id/swGod"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="God Mode"
+            android:textColor="@color/text" />
+        <Switch
+            android:id="@+id/swFly"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Fly (Terbang)"
+            android:textColor="@color/text" />
+        <Switch
+            android:id="@+id/swGhost"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Ghost / Noclip"
+            android:textColor="@color/text" />
+        <Switch
+            android:id="@+id/swCam"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Kamera Debug"
+            android:textColor="@color/text" />
+        <Switch
+            android:id="@+id/swSlomo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Slomo"
+            android:textColor="@color/text" />
+        <Switch
+            android:id="@+id/swEsp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="ESP Musuh"
+            android:textColor="@color/text" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnKillAll"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Bunuh Musuh"
+                android:textSize="12sp" />
+            <Button
+                android:id="@+id/btnUnlockLevels"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Buka Level"
+                android:textSize="12sp" />
+        </LinearLayout>
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnUnlockCostumes"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Buka Kostum"
+                android:textSize="12sp" />
+            <Button
+                android:id="@+id/btnUnlockAbilities"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Buka Ability"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnShowMenu"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Tampilkan Menu" />
+            <Button
+                android:id="@+id/btnHideMenu"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Sembunyikan" />
+        </LinearLayout>
+
+        <!-- ====== AUTO-INJECT + STATUS ====== -->
+        <Switch
+            android:id="@+id/swAutoInject"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Auto-inject (game dibuka dari luar pun auto-inject)"
+            android:textColor="@color/text" />
+
+        <TextView
+            android:id="@+id/tvStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@color/card"
+            android:padding="10dp"
+            android:text="Status:\n(belum ada)"
+            android:textColor="@color/text"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btnRefreshStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Refresh Status" />
+
+        <Button
+            android:id="@+id/btnCopyDiag"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Salin Diagnosis" />
+
+        <Button
+            android:id="@+id/btnExit"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Keluar (bersihkan jejak)" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Log"
+            android:textColor="@color/text"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <ScrollView
+            android:id="@+id/svLog"
+            android:layout_width="match_parent"
+            android:layout_height="220dp"
+            android:background="@color/card"
+            android:padding="8dp">
+
+            <TextView
+                android:id="@+id/tvLog"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text=""
+                android:textColor="@color/text"
+                android:textSize="12sp"
+                android:typeface="monospace" />
+        </ScrollView>
+
+    </LinearLayout>
+</ScrollView>
