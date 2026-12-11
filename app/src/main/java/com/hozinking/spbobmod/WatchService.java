@@ -1,0 +1,164 @@
+package com.hozinking.spbobmod;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.util.Log;
+
+/**
+ * Auto-inject: polling tiap ~2 detik `pidof <package game>` untuk KEDUA game
+ * (BFBB + Cosmic Shake).
+ * - PID baru ketemu & belum di-inject -> inject otomatis -> menu ImGui
+ *   muncul sendiri di game (payload auto-tampil saat pertama load).
+ * - Game ditutup (pidof kosong) -> reset.
+ * Tidak ada overlay Android — menu adalah ImGui di dalam game.
+ *
+ * Foreground service + notifikasi persisten agar tidak di-kill sistem.
+ * Toggle "Auto-inject" di MainActivity (default ON).
+ * (Diadaptasi dari hozin-hcr-mod WatchService — tanpa OverlayService.)
+ */
+public class WatchService extends Service {
+
+    private static final String TAG = "SpBobMod";
+    private static final String CH_ID = "spbobmod_watch";
+    private static final long POLL_MS = 2000;
+
+    private Handler handler;
+    private Runnable poller;
+    private boolean injecting = false;
+    /** Hitungan poll beruntun saat KEDUA game tidak jalan — cleanup jejak .so
+     *  hanya setelah 2x poll mati (anti-blip pidof & anti-balapan). */
+    private int deadTicks = 0;
+    /** PID terakhir per game (dipakai untuk deteksi PID baru). */
+    private int lastPidBfbb = -1;
+    private int lastPidTcs = -1;
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        startFg();
+        handler = new Handler(Looper.getMainLooper());
+        poller = new Runnable() {
+            @Override public void run() {
+                new Thread(() -> tick()).start();
+                handler.postDelayed(this, POLL_MS);
+            }
+        };
+        handler.post(poller);
+        Log.i(TAG, "WatchService jalan (auto-inject aktif, 2 game)");
+    }
+
+    private void startFg() {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.createNotificationChannel(new NotificationChannel(
+                    CH_ID, "SpongeBob Mod Auto-inject", NotificationManager.IMPORTANCE_MIN));
+        }
+        Notification.Builder nb = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? new Notification.Builder(this, CH_ID)
+                : new Notification.Builder(this);
+        Notification n = nb.setContentTitle("SpongeBob Mod aktif")
+                .setContentText("Auto-inject berjalan (BFBB + Cosmic Shake)")
+                .setSmallIcon(android.R.drawable.ic_menu_manage)
+                .build();
+        startForeground(2, n);
+    }
+
+    private SharedPreferences prefs() {
+        return getSharedPreferences(ModInjector.PREFS, Context.MODE_PRIVATE);
+    }
+
+    private void tick() {
+        if (injecting) return;
+        if (!prefs().getBoolean("auto_inject", true)) return;
+
+        boolean anyRunning = false;
+        for (GameProfile.Profile p : GameProfile.ALL) {
+            int pid = RootUtil.pidOf(p.packageName);
+            int lastPid = (p.id == 1) ? lastPidBfbb : lastPidTcs;
+            if (pid <= 0) {
+                if (lastPid != -1) {
+                    setLastPid(p.id, -1);
+                    Log.i(TAG, p.label + " ditutup");
+                }
+                continue;
+            }
+            anyRunning = true;
+            if (pid == lastPid) continue; // sudah ditangani
+
+            // PID baru -> inject otomatis di background.
+            setLastPid(p.id, pid);
+            Log.i(TAG, p.label + " dibuka (pid " + pid + ") — auto-inject...");
+            injecting = true;
+            final GameProfile.Profile fp = p;
+            new Thread(() -> {
+                try {
+                    ModInjector.InjectResult r = ModInjector.inject(
+                            WatchService.this, fp.packageName,
+                            s -> Log.i(TAG, "[auto " + fp.label + "] " + s), 10);
+                    if (r.statusJson != null && !r.statusJson.isEmpty()
+                            && r.statusJson.contains("\"injected\":true")) {
+                        Log.i(TAG, "[auto " + fp.label + "] payload jalan, menu ImGui muncul di game");
+                    } else {
+                        Log.i(TAG, "[auto " + fp.label + "] inject selesai tanpa status payload");
+                    }
+                } finally {
+                    injecting = false;
+                }
+            }).start();
+            return; // satu game per tick (anti-rebutan attach)
+        }
+        if (!anyRunning) {
+            // Kedua game mati 2x poll beruntun -> hapus jejak .so staging.
+            // (Bukan langsung: anti-blip pidof & anti-balapan dengan inject.)
+            if (++deadTicks == 2) {
+                cleanupStagingIfGamesDead();
+            }
+        } else {
+            deadTicks = 0;
+        }
+    }
+
+    private void setLastPid(int gameId, int pid) {
+        if (gameId == 1) lastPidBfbb = pid; else lastPidTcs = pid;
+    }
+
+    /** Hapus jejak .so staging HANYA bila kedua game benar-benar mati dan
+     *  tidak ada inject yang sedang berjalan. Verifikasi ulang tepat sebelum
+     *  hapus agar tidak balapan dengan auto-inject yang mungkin baru
+     *  men-stage ulang (game dibuka lagi dalam jeda poll). Bila dilewati,
+     *  deadTicks di-reset agar dicoba lagi 2 poll berikutnya. */
+    private void cleanupStagingIfGamesDead() {
+        if (injecting) {
+            Log.i(TAG, "cleanup staging ditunda (inject jalan)");
+            deadTicks = 0;
+            return;
+        }
+        for (GameProfile.Profile p : GameProfile.ALL) {
+            if (RootUtil.pidOf(p.packageName) > 0) {
+                Log.i(TAG, "cleanup staging ditunda (game hidup lagi)");
+                deadTicks = 0;
+                return;
+            }
+        }
+        ModInjector.cleanupStaging(s -> Log.i(TAG, "[cleanup] " + s));
+    }
+
+    @Override
+    public void onDestroy() {
+        if (handler != null && poller != null) handler.removeCallbacks(poller);
+        Log.i(TAG, "WatchService berhenti");
+        super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) { return null; }
+}
