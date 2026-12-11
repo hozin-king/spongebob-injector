@@ -40,11 +40,18 @@ jobs:
             "platforms;android-34" "build-tools;34.0.0"
 
       - name: Build APK
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          export KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          ./gradlew assembleRelease --stacktrace
           VERSION=$(grep -oP 'versionName "\K[^"]+' app/build.gradle)
-          APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
           cp "$APK" "spongebob-injector-v${VERSION}-build${{ github.run_number }}.apk"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
