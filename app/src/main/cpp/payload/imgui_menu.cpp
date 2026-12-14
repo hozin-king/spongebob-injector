@@ -464,24 +464,59 @@ static int hook_predispatch(AInputQueue *queue, AInputEvent *event) {
         return 0; // bukan di atas tombol -> game
     }
 
-    // --- menu terbuka: konsumsi bila di dalam rect menu. ---
-    // UP selalu diumpankan ke ImGui bila tombol mouse masih "down" (supaya
-    // tidak ada klik yang menggantung saat menu tertutup di tengah tap).
-    if (act == AMOTION_EVENT_ACTION_UP || act == AMOTION_EVENT_ACTION_CANCEL) {
-        if (io.MouseDown[0]) {
-            io.AddMousePosEvent(x, y);
-            io.AddMouseButtonEvent(0, false);
-        }
-        if (g_menu_x >= 0 && point_in_rect(x, y, g_menu_x, g_menu_y, g_menu_w, g_menu_h))
-            return 1;
-        return 0;
+    // --- menu terbuka: sentuhan yang MULAI di menu tetap milik menu sampai
+    // lepas, walau jari keluar rect (drag judul/scrollbar cepat). Dulu MOVE di
+    // luar rect diteruskan ke game sehingga drag putus dan menu terasa paten.
+    bool inside = x >= g_menu_x && x <= g_menu_x + g_menu_w &&
+                  y >= g_menu_y && y <= g_menu_y + g_menu_h;
+    if (act == AMOTION_EVENT_ACTION_DOWN) {
+        if (!inside) return 0;
+        g_touch_in_menu = true;
+        g_touch_scrolling = false;
+        g_touch_down_x = x; g_touch_down_y = y; g_touch_last_y = y;
+        io.AddMousePosEvent(x, y);
+        io.AddMouseButtonEvent(0, true);
+        return 1;
     }
-    if (g_menu_x < 0 ||
-        !point_in_rect(x, y, g_menu_x, g_menu_y, g_menu_w, g_menu_h))
-        return 0; // di luar menu -> game
-    io.AddMousePosEvent(x, y);
-    if (act == AMOTION_EVENT_ACTION_DOWN) io.AddMouseButtonEvent(0, true);
-    return 1; // konsumsi — game tidak menerima sentuhan ini
+    if (act == AMOTION_EVENT_ACTION_MOVE) {
+        if (!g_touch_in_menu) return 0;
+        io.AddMousePosEvent(x, y);
+        float title_h = 32.0f * g_font_scale;
+        float footer_h = 48.0f * g_font_scale;
+        float scrollbar_w = 28.0f * g_font_scale;
+        bool in_content = g_touch_down_y > g_menu_y + title_h &&
+                          g_touch_down_y < g_menu_y + g_menu_h - footer_h &&
+                          g_touch_down_x < g_menu_x + g_menu_w - scrollbar_w;
+        if (in_content) {
+            float dy = y - g_touch_down_y;
+            float dx = x - g_touch_down_x;
+            float ady = dy < 0 ? -dy : dy;
+            float adx = dx < 0 ? -dx : dx;
+            if (!g_touch_scrolling && ady > 10.0f * g_font_scale && ady > adx)
+                g_touch_scrolling = true;
+            if (g_touch_scrolling)
+                g_pending_scroll.store(g_pending_scroll.load() + (g_touch_last_y - y));
+        }
+        g_touch_last_y = y;
+        return 1;
+    }
+    if (act == AMOTION_EVENT_ACTION_UP || act == AMOTION_EVENT_ACTION_CANCEL) {
+        if (!g_touch_in_menu && !io.MouseDown[0]) return 0;
+        // Selesai drag-scroll bukan klik: lepas di luar menu agar kontrol di
+        // bawah jari tidak ikut tertekan.
+        if (g_touch_scrolling) io.AddMousePosEvent(-1, -1);
+        else io.AddMousePosEvent(x, y);
+        io.AddMouseButtonEvent(0, false);
+        g_touch_in_menu = false;
+        g_touch_scrolling = false;
+        return 1;
+    }
+    // Jari kedua dst.: konsumsi bila mengenai menu agar game tidak menerima
+    // sentuhan aneh di tengah interaksi menu.
+    if (act == AMOTION_EVENT_ACTION_POINTER_DOWN ||
+        act == AMOTION_EVENT_ACTION_POINTER_UP)
+        return (inside || g_touch_in_menu) ? 1 : 0;
+    return inside ? 1 : 0;
 }
 
 void imgui_menu_init(uintptr_t lib_base, int game_id) {
