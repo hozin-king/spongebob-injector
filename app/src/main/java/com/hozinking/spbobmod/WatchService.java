@@ -115,7 +115,7 @@ public class WatchService extends Service {     public static void start(Context
             anyRunning = true;
             // Game terdeteksi: logo floating tampil langsung, sebelum inject.
             FloatingLogoService.show(this);
-            boolean auto = getSharedPreferences(ModInjector.PREFS, MODE_PRIVATE).getBoolean("auto_inject", true); if (!auto) continue;
+            if (!prefs().getBoolean("auto_inject", true)) continue;; if (!auto) continue;
             if (pid == lastPid) continue; // sudah ditangani
 
             synchronized (retryState) {
