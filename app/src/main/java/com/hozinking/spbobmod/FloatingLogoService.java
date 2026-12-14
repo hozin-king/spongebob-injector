@@ -199,14 +199,14 @@ public class FloatingLogoService extends Service {
         cb.setOnCheckedChangeListener((b, checked) -> {
             p.edit().putBoolean("feat_" + key, checked).apply();
             new Thread(() -> ModInjector.writeToggle(key, checked)).start();
-            if (statusText != null) statusText.setText(label + (checked ? " ON" : " OFF"));
+            if (status != null) status.setText(label + (checked ? " ON" : " OFF"));
         });
         parent.addView(cb);
     }
     private void addAction(LinearLayout parent, String label, final String key, final int value) {
         Button b = panelButton(label, v -> {
             new Thread(() -> ModInjector.writeOneShot(key, value)).start();
-            if (statusText != null) statusText.setText(label + " dikirim ke game");
+            if (status != null) status.setText(label + " dikirim ke game");
         });
         parent.addView(b);
     }
