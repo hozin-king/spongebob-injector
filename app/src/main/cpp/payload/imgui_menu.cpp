@@ -22,6 +22,7 @@
 #include <unistd.h>
 #include <dlfcn.h>
 #include <pthread.h>
+#include <atomic>
 #include <android/log.h>
 #include <android/input.h>
 #include <EGL/egl.h>
@@ -48,6 +49,12 @@ static float g_font_scale = 1.5f;
 // Rect menu + tombol melayang (diperbarui tiap frame; dipakai hook input).
 static float g_menu_x = -1, g_menu_y = -1, g_menu_w = 0, g_menu_h = 0;
 static float g_fab_x = 20, g_fab_y = 60, g_fab_w = 64, g_fab_h = 64;
+// Scroll sentuh: hook input (thread input) mengantre delta, thread render
+// menerapkannya ke child scroll. Atomic agar tidak race antar-thread.
+static std::atomic<float> g_pending_scroll{0.0f};
+static bool g_touch_in_menu = false;   // sentuhan mulai di dalam menu
+static bool g_touch_scrolling = false; // sudah melewati ambang drag-scroll
+static float g_touch_down_x = 0, g_touch_down_y = 0, g_touch_last_y = 0;
 
 bool imgui_input_ok(void) { return g_input_ok; }
 
@@ -90,7 +97,7 @@ static void imgui_init_once(EGLDisplay dpy, EGLSurface surf) {
     st.FrameRounding = 8.0f;
     st.FramePadding = ImVec2(10, 8);
     st.ItemSpacing = ImVec2(8, 8);
-    st.ScrollbarSize = 18.0f;          // scrollbar mudah disentuh
+    st.ScrollbarSize = 22.0f * g_font_scale;          // scrollbar mudah disentuh
     st.GrabMinSize = 24.0f;
     if (!ImGui_ImplOpenGL3_Init("#version 100")) {
         LOGE("ImGui_ImplOpenGL3_Init gagal");
@@ -149,29 +156,45 @@ static EGLBoolean hook_swap(EGLDisplay dpy, EGLSurface surf) {
 
     // ---------- menu utama (hanya bila terbuka) ----------
     if (g_sp.menu_visible) {
-        float mw = g_disp_w * 0.92f; if (mw > 640) mw = 640;
-        float mh = g_disp_h * 0.85f;
-        ImGui::SetNextWindowSize(ImVec2(mw, mh), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowPos(ImVec2((g_disp_w - mw) * 0.5f, (g_disp_h - mh) * 0.5f),
-                                ImGuiCond_FirstUseEver);
-        ImGui::Begin(g_game_id == 2 ? "SpongeBob Mod — Cosmic Shake"
-                                     : "SpongeBob Mod — BFBB",
-                     NULL, ImGuiWindowFlags_NoCollapse);
-        g_menu_x = ImGui::GetWindowPos().x; g_menu_y = ImGui::GetWindowPos().y;
-        g_menu_w = ImGui::GetWindowSize().x; g_menu_h = ImGui::GetWindowSize().y;
-
-        // Status singkat (bukan log per frame).
-        const char *esp_txt = g_st.esp_state == 1 ? "aktif"
-            : g_st.esp_state == 2 ? "enumerasi belum terverifikasi"
-            : g_st.esp_state == 3 ? "tidak ada musuh" : "mati";
-        ImGui::Text("God: %s | ESP: %s (%d) | Kamera: %s",
-                    g_st.god_applied ? "AKTIF" : "mati", esp_txt,
-                    g_st.esp_count, g_st.cam_active ? "AKTIF" : "mati");
-        ImGui::TextDisabled("Root injector | ImGui ref: reveny/Android-ImGui-Mod-Menu");
-    ImGui::Separator();
-
-        // Area scroll (wajib bisa di-scroll — daftar panjang di HP).
-        ImGui::BeginChild("##scroll", ImVec2(0, -40), true);
+        // Floating: posisi/ukuran awal saja (FirstUseEver) — sesudah itu bebas
+    // digeser dari judul dan diubah ukurannya, TIDAK paten di tengah.
+    float mw = g_disp_w * 0.92f; if (mw > 640) mw = 640;
+    if (mw < 280) mw = 280;
+    float mh = g_disp_h * 0.85f;
+    if (mh < 240) mh = 240;
+    ImGui::SetNextWindowPos(ImVec2((g_disp_w - mw) * 0.5f, (g_disp_h - mh) * 0.5f),
+                            ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(mw, mh), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(280, 240),
+                                        ImVec2((float)g_disp_w, (float)g_disp_h));
+    ImGui::Begin("Hozin SpongeBob Mod", nullptr, ImGuiWindowFlags_NoCollapse);
+    // Jangan sampai jendela hilang keluar layar (rotasi/resolusi berubah):
+    // jepit posisinya ke dalam layar, tapi tetap bebas digeser di dalamnya.
+    {
+        ImVec2 wp = ImGui::GetWindowPos();
+        ImVec2 ws = ImGui::GetWindowSize();
+        float max_x = (float)g_disp_w - ws.x; if (max_x < 0) max_x = 0;
+        float max_y = (float)g_disp_h - ws.y; if (max_y < 0) max_y = 0;
+        float cx = wp.x < 0 ? 0 : (wp.x > max_x ? max_x : wp.x);
+        float cy = wp.y < 0 ? 0 : (wp.y > max_y ? max_y : wp.y);
+        if (cx != wp.x || cy != wp.y) ImGui::SetWindowPos(ImVec2(cx, cy));
+        wp = ImGui::GetWindowPos();
+        g_menu_x = wp.x; g_menu_y = wp.y;
+        g_menu_w = ws.x; g_menu_h = ws.y;
+    }
+    ImGui::TextDisabled("Geser judul untuk memindah | geser isi / scrollbar untuk scroll");
+    // Isi menu di region scroll tersendiri; footer (Sembunyikan) tetap terlihat.
+    // Cadangan footer diskalakan font agar tidak kepotong di layar kecil.
+    float footer_h = 48.0f * g_font_scale;
+    ImGui::BeginChild("##scroll", ImVec2(0, -footer_h), true,
+                      ImGuiWindowFlags_AlwaysVerticalScrollbar);
+    // Terapkan drag-scroll sentuh dari hook input. Bila sedang menggeser
+    // slider/kontrol lain (item aktif), delta dibuang agar tidak bertabrakan.
+    {
+        float sd = g_pending_scroll.exchange(0.0f);
+        if (sd != 0.0f && !ImGui::IsAnyItemActive())
+            ImGui::SetScrollY(ImGui::GetScrollY() + sd);
+    }
 
         if (ImGui::CollapsingHeader("Pemain", ImGuiTreeNodeFlags_DefaultOpen)) {
             bool b = g_sp.god;
@@ -352,7 +375,7 @@ static EGLBoolean hook_swap(EGLDisplay dpy, EGLSurface surf) {
         }
         ImGui::EndChild();
 
-        if (ImGui::Button("Sembunyikan Menu", ImVec2(-1, 0)))
+        if (ImGui::Button("Sembunyikan menu", ImVec2(-1, 36.0f * g_font_scale)))
             g_sp.menu_visible = false;
         ImGui::End();
         // (g_menu_x/y/w/h dibiarkan berisi rect menu — dipakai hook input
