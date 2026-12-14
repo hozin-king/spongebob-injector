@@ -14,6 +14,13 @@ game yang sudah terbukti ada di disassembly.
 > dilakukan. Semua status "terbukti" di bawah artinya **terbukti di disassembly
 > (statis)**, bukan terbukti jalan di perangkat.
 
+## v1.3.1 — perbaikan menunggu libUE4.so 60/120 detik + logo di aplikasi utama
+
+- Tunggu `libUE4.so` tidak lagi 120+120 detik: dulu `playGame` menunggu 120 dtk lalu `injectLocked` menunggu 120 dtk lagi. Sekarang hanya sekali, maks 20 dtk, lalu inject tetap dicoba karena payload menunggu libUE4 sendiri di dalam game. Deteksi memindai maps semua PID paket game (bukan satu PID saja), log progres tiap 5 dtk.
+- Tombol Main tidak lagi memblokir UI thread (polling PID/root di thread latar), jadi game langsung dibawa ke depan.
+- Logo SP tidak tampil di aplikasi utama: disembunyikan saat aplikasi utama di depan, tampil lagi saat pindah ke game.
+- WatchService tidak menumpuk tick saat perintah root lambat.
+
 ## v1.3.0 — fitur langsung di floating + tombol Main langsung buka game
 
 - Panel floating logo SP sekarang **langsung berisi fitur** (God Mode, Fly, Ghost, Kamera Debug, Slow Motion, ESP, +Shiny/Spatula/Sock/Nyawa/Doubloon, Bunuh Semua Musuh, Buka Semua Level/Ability/Kostum, Teleport Awal Level) — bukan hanya tombol menu. Toggle/aksi dikirim lewat `spbob_mod_cmd.json` yang sama dengan menu ImGui; aksi sekali-jalan memakai `cmd_seq` agar tidak terulang oleh polling.

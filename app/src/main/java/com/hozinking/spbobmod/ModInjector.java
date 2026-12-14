@@ -59,7 +59,7 @@ public final class ModInjector {
     // sebelum engine siap. Sekarang 120 detik, PID di-resolve ulang tiap putaran
     // (proses game bisa restart/ganti PID saat loading, PID lama tidak akan pernah
     // memuat libUE4.so).
-    static final int LIB_WAIT_SECONDS = 120;
+    static final int LIB_WAIT_SECONDS = 20 // payload menunggu libUE4 sendiri; jangan gate 120 dtk di Java;
     // Inject TIDAK lagi fail-fast. Dulu WatchService (auto-inject) dan tombol Main
     // berebut AtomicBoolean: yang kalah langsung gagal "inject sudah berjalan"
     // walau yang menang kemudian gagal juga, dan tidak ada yang mencoba lagi untuk
@@ -126,9 +126,8 @@ public final class ModInjector {
         setSelectedPackage(ctx, profile.packageName);
         FloatingLogoService.show(ctx);
         WatchService.start(ctx);
-        boolean ok = launchGame(ctx, profile.packageName, msg -> {});
-        FloatingLogoService.show(ctx);
-        return ok;
+        new Thread(() -> { launchGame(ctx, profile.packageName, msg -> { }); FloatingLogoService.show(ctx); }).start(); // jangan blokir UI thread (polling pid/root) saat tombol Main
+        return true;
     }
     public static PlayResult playGame(Context ctx, GameProfile.Profile profile,
                                       LogListener L) {
@@ -180,11 +179,7 @@ public final class ModInjector {
             return new PlayResult("gagal", "Game gagal jalan setelah diluncurkan.");
         }
         L.log("PID target: " + pid + ". Tunggu libUE4.so dimuat...");
-        boolean mapped = waitLibMapped(profile.packageName, pid, "libUE4.so", LIB_WAIT_SECONDS, L);
-        if (!mapped) {
-            L.log("libUE4.so belum terdeteksi setelah " + LIB_WAIT_SECONDS + " dtk — lanjut inject, "
-                    + "payload akan menunggu sendiri.");
-        }
+            // Tunggu libUE4 hanya sekali di injectLocked (maks 20 dtk), bukan 120+120 dtk.
         InjectResult r = inject(ctx, pkg, L, 20);
         if (r.error != null) {
             return new PlayResult("gagal", "Inject gagal: " + r.error);
@@ -508,7 +503,7 @@ public final class ModInjector {
                                          int timeoutSec, LogListener L) {
         long deadline = System.currentTimeMillis() + timeoutSec * 1000L;
         long started = System.currentTimeMillis();
-        long nextLog = started + 15000;
+        long nextLog = started + 5000;
         int currentPid = pid;
         while (System.currentTimeMillis() < deadline) {
             // Resolve ulang PID: proses awal BFBB bisa mati/diganti proses baru
@@ -521,7 +516,7 @@ public final class ModInjector {
             }
             if (currentPid > 0) {
                 RootUtil.Result r = RootUtil.su(
-                        "grep -c -F '" + soname + "' /proc/" + currentPid + "/maps 2>/dev/null");
+                        "c=0; for p in $(pidof " + pkg + "); do n=$(grep -c -F " + soname + " /proc/$p/maps 2>/dev/null); c=$((c + ${n:-0})); done; echo $c");
                 // Output su bisa berisi baris lain; ambil angka terakhir yang valid.
                 int count = 0;
                 if (r != null && r.out != null) {
@@ -540,7 +535,7 @@ public final class ModInjector {
                 L.log("Masih menunggu " + soname + " (" + ((now - started) / 1000)
                         + "/" + timeoutSec + " dtk, PID " + currentPid
                         + "); logo floating tetap tampil.");
-                nextLog = now + 15000;
+                nextLog = now + 5000;
             }
             try { Thread.sleep(500); } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();

@@ -119,9 +119,12 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() { super.onPause(); FloatingLogoService.mainAppForeground = false; FloatingLogoService.show(this); }
+
+    @Override
     protected void onResume() {
         super.onResume();
-        FloatingLogoService.show(this); WatchService.start(this);
+        FloatingLogoService.mainAppForeground = true; FloatingLogoService.hide(this); WatchService.start(this);
         refreshGameInfo();
         refreshStatus();
         refreshOverlayStatus();

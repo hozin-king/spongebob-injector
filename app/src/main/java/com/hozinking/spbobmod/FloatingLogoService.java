@@ -53,15 +53,18 @@ public class FloatingLogoService extends Service {
     private LinearLayout panel;
     private TextView status;
     private WindowManager.LayoutParams params;
-    private boolean userClosed = false;
+    private boolean userClosed = intent != null && "hide".equals(intent.getAction()); if (userClosed) { removeView(); return START_STICKY; }
     private boolean rootGrantRunning = false;
     private long lastRootGrantMs = 0;
 
     /** Tampilkan logo sekarang juga. Aman dipanggil berkali-kali dari mana saja. */
+    public static volatile boolean mainAppForeground = false;
+    public static void hide(Context ctx) { try { ctx.startService(new Intent(ctx, FloatingLogoService.class).setAction("hide")); } catch (Throwable ignored) { } }
     public static void show(Context ctx) {
+        if (mainAppForeground) return; // logo hanya di game, bukan aplikasi utama
         if (ctx == null) return;
         try {
-            Intent i = new Intent(ctx, FloatingLogoService.class);
+            Intent i = new Intent(ctx, FloatingLogoService.class).setAction("show");
             if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i);
             else ctx.startService(i);
         } catch (Throwable t) {

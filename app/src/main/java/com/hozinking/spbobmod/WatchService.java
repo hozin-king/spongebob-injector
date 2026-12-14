@@ -35,6 +35,7 @@ public class WatchService extends Service {     public static void start(Context
     private Handler handler;
     private Runnable poller;
     private volatile boolean injecting = false;
+    private final java.util.concurrent.atomic.AtomicBoolean ticking = new java.util.concurrent.atomic.AtomicBoolean(false);
     // Retry auto-inject per game: {pid, percobaan, waktuCobaLagiMs}. Dulu PID
     // ditandai "sudah ditangani" SEBELUM inject, jadi sekali gagal (mis. libUE4
     // belum dimuat / kalah rebutan lock) PID itu tidak pernah dicoba lagi.
@@ -94,6 +95,10 @@ public class WatchService extends Service {     public static void start(Context
     }
 
     private void tick() {
+        if (!ticking.compareAndSet(false, true)) return;
+        try { tickLocked(); } finally { ticking.set(false); }
+    }
+    private void tickLocked() {
         if (injecting) { if (!FloatingLogoService.isShowing()) FloatingLogoService.show(this); return; }
         // auto-inject mati tidak menghentikan logo: logo harus muncul saat game terpilih dibuka
 
