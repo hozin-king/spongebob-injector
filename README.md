@@ -14,6 +14,12 @@ game yang sudah terbukti ada di disassembly.
 > dilakukan. Semua status "terbukti" di bawah artinya **terbukti di disassembly
 > (statis)**, bukan terbukti jalan di perangkat.
 
+## v1.3.0 — fitur langsung di floating + tombol Main langsung buka game
+
+- Panel floating logo SP sekarang **langsung berisi fitur** (God Mode, Fly, Ghost, Kamera Debug, Slow Motion, ESP, +Shiny/Spatula/Sock/Nyawa/Doubloon, Bunuh Semua Musuh, Buka Semua Level/Ability/Kostum, Teleport Awal Level) — bukan hanya tombol menu. Toggle/aksi dikirim lewat `spbob_mod_cmd.json` yang sama dengan menu ImGui; aksi sekali-jalan memakai `cmd_seq` agar tidak terulang oleh polling.
+- Logo floating **harus muncul saat membuka game yang dipilih**: game terpilih disimpan saat tombol Main ditekan, WatchService selalu jalan (tidak lagi berhenti karena auto-inject mati — auto hanya mengatur inject) dan memastikan logo tampil tiap kali proses game terpilih terdeteksi, termasuk game dibuka manual dari launcher.
+- Kembali ke aplikasi lalu menekan tombol Main lagi: **game yang ditekan langsung dibuka/dibawa ke depan** beserta logo, sebelum root/inject/dialog apa pun (termasuk bila game sudah jalan di background).
+
 ## v1.2.0 — logo floating langsung muncul (perbaikan log BFBB)
 
 Log yang diperbaiki: `libUE4.so belum terdeteksi setelah 15 dtk` lalu inject gagal

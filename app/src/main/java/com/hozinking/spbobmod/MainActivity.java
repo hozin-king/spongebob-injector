@@ -72,8 +72,8 @@ public class MainActivity extends Activity {
         // Tombol "Main" per game.
         Button btnMainBfbb = findViewById(R.id.btnMainBfbb);
         Button btnMainTcs = findViewById(R.id.btnMainTcs);
-        btnMainBfbb.setOnClickListener(v -> new Thread(() -> doPlay(GameProfile.BFBB)).start());
-        btnMainTcs.setOnClickListener(v -> new Thread(() -> doPlay(GameProfile.TCS)).start());
+        btnMainBfbb.setOnClickListener(v -> { ModInjector.openGameNow(this, GameProfile.BFBB); new Thread(() -> doPlay(GameProfile.BFBB)).start(); });
+        btnMainTcs.setOnClickListener(v -> { ModInjector.openGameNow(this, GameProfile.TCS); new Thread(() -> doPlay(GameProfile.TCS)).start(); });
 
         // Izin floating window/overlay + notifikasi (fitur tetap di ImGui).
         setupOverlayPermission();
@@ -121,7 +121,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        FloatingLogoService.show(this);
+        FloatingLogoService.show(this); WatchService.start(this);
         refreshGameInfo();
         refreshStatus();
         refreshOverlayStatus();
@@ -136,7 +136,7 @@ public class MainActivity extends Activity {
             toast("Logo floating: mengaktifkan izin overlay... bila belum muncul, aktifkan izin overlay di layar utama");
         }
         if (loadingDlg != null && loadingDlg.isShowing()) {
-            toast("Proses masih berjalan — tutup loading dulu untuk mengulang");
+            ModInjector.openGameNow(this, profile); toast("Membuka " + profile.label);
             return;
         }
         runOnUiThread(() -> showLoading("Menyiapkan " + profile.label + "..."));

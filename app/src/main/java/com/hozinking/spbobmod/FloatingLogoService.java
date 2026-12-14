@@ -21,6 +21,9 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.content.SharedPreferences;
+import android.widget.ScrollView;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -39,6 +42,8 @@ import android.widget.TextView;
  * pengecekan diulang berkala, jadi logo tetap muncul tanpa restart aplikasi.
  */
 public class FloatingLogoService extends Service {
+    private static volatile boolean showing;
+    public static boolean isShowing() { return showing; }
     private static final String CHANNEL = "floating_logo";
     private static final int NOTIF_ID = 4711;
 
@@ -83,7 +88,7 @@ public class FloatingLogoService extends Service {
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
-    @Override public void onDestroy() {
+    @Override public void onDestroy() { showing = false;
         handler.removeCallbacksAndMessages(null);
         removeView();
         super.onDestroy();
@@ -140,7 +145,7 @@ public class FloatingLogoService extends Service {
         }
         try {
             if (root == null) buildView();
-            wm.addView(root, params);
+            wm.addView(root, params); showing = true;
             root.setVisibility(View.VISIBLE);
         } catch (Throwable t) {
             // View lama mungkin masih terdaftar di WindowManager: lepas lalu coba lagi
@@ -182,6 +187,29 @@ public class FloatingLogoService extends Service {
         return d;
     }
 
+    private TextView sectionTitle(String t) {
+        TextView v = new TextView(this); v.setText(t); v.setTextColor(0xFFFFD54F);
+        v.setTextSize(13); v.setPadding(0, dp(8), 0, dp(2)); return v;
+    }
+    private void addToggle(LinearLayout parent, String label, final String key) {
+        final SharedPreferences p = getSharedPreferences(ModInjector.PREFS, MODE_PRIVATE);
+        final CheckBox cb = new CheckBox(this); cb.setText(label);
+        cb.setTextColor(Color.WHITE); cb.setTextSize(14);
+        cb.setChecked(p.getBoolean("feat_" + key, false));
+        cb.setOnCheckedChangeListener((b, checked) -> {
+            p.edit().putBoolean("feat_" + key, checked).apply();
+            new Thread(() -> ModInjector.writeToggle(key, checked)).start();
+            if (statusText != null) statusText.setText(label + (checked ? " ON" : " OFF"));
+        });
+        parent.addView(cb);
+    }
+    private void addAction(LinearLayout parent, String label, final String key, final int value) {
+        Button b = panelButton(label, v -> {
+            new Thread(() -> ModInjector.writeOneShot(key, value)).start();
+            if (statusText != null) statusText.setText(label + " dikirim ke game");
+        });
+        parent.addView(b);
+    }
     private Button panelButton(String text, View.OnClickListener listener) {
         Button b = new Button(this);
         b.setText(text);
@@ -237,6 +265,33 @@ public class FloatingLogoService extends Service {
                 LinearLayout.LayoutParams.WRAP_CONTENT));
         panel.addView(status);
 
+        // FITUR LANGSUNG di floating (bukan hanya tombol menu): semua toggle
+        // + aksi tampil begitu panel dibuka, tanpa membuka menu ImGui dulu.
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout feats = new LinearLayout(this);
+        feats.setOrientation(LinearLayout.VERTICAL);
+        feats.addView(sectionTitle("FITUR"));
+        addToggle(feats, "God Mode", "god_mode");
+        addToggle(feats, "Fly", "fly");
+        addToggle(feats, "Ghost", "ghost");
+        addToggle(feats, "Kamera Debug", "debug_camera");
+        addToggle(feats, "Slow Motion", "slomo");
+        addToggle(feats, "ESP", "esp");
+        feats.addView(sectionTitle("TAMBAH"));
+        addAction(feats, "+1000 Shiny", "add_shiny", 1000);
+        addAction(feats, "+1 Spatula", "add_spatula", 1);
+        addAction(feats, "+1 Sock", "add_sock", 1);
+        addAction(feats, "+1 Nyawa", "add_health", 1);
+        addAction(feats, "+1000 Doubloon", "add_doubloon", 1000);
+        feats.addView(sectionTitle("AKSI"));
+        addAction(feats, "Bunuh Semua Musuh", "kill_all", 1);
+        addAction(feats, "Buka Semua Level", "unlock_levels", 1);
+        addAction(feats, "Buka Semua Ability", "unlock_abilities", 1);
+        addAction(feats, "Buka Semua Kostum", "unlock_costumes", 1);
+        addAction(feats, "Teleport Awal Level", "tp_level_start", 1);
+        scroll.addView(feats);
+        panel.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(360)));
         panel.addView(panelButton("Tampilkan Menu Game", v -> sendMenu(true)));
         panel.addView(panelButton("Sembunyikan Menu", v -> sendMenu(false)));
         panel.addView(panelButton("Buka Injector", v -> {

@@ -731,7 +731,10 @@ static void read_flags(void) {
         // nonaktif). Default OFF; jangan pernah ON tanpa persetujuan eksplisit.
         g_sp.aimbot_exp = json_bool(buf, "aimbot_eksperimental", g_sp.aimbot_exp);
         // Request sekali jalan dari aplikasi (fallback bila menu belum bisa disentuh).
+    static int last_cmd_seq=-1; int cmd_seq=-1; json_int(buf,"cmd_seq",&cmd_seq);
+    bool fresh_cmd=(cmd_seq==-1||cmd_seq!=last_cmd_seq); if(cmd_seq!=-1) last_cmd_seq=cmd_seq;
         int v;
+    if (fresh_cmd) {
         if (json_int(buf, "add_shiny", &v) && v > 0) { g_sp.req_add_shiny = v; }
         if (json_int(buf, "add_spatula", &v) && v > 0) { g_sp.req_add_spatula = v; }
         if (json_int(buf, "add_sock", &v) && v > 0) { g_sp.req_add_sock = v; }
@@ -756,6 +759,7 @@ static void read_flags(void) {
             g_sp.req_tx = x; g_sp.req_ty = y; g_sp.req_tz = z;
             if (json_int(buf, "teleport", &v) && v == 1) { g_sp.req_teleport = 1; }
         }
+    } // fresh_cmd: aksi floating hanya sekali per cmd_seq
     }
 }
 

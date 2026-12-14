@@ -113,10 +113,28 @@ public final class ModInjector {
      * Kasus 2 (game sudah jalan): bila sudah ter-inject, tampilkan menu saja;
      * bila belum, inject langsung.
      */
+    public static void setSelectedPackage(Context ctx, String pkg) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("selected_package", pkg).apply();
+    }
+    public static String selectedPackage(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString("selected_package", GameProfile.BFBB.packageName);
+    }
+    /** Langsung buka game yang ditekan + logo floating, tanpa menunggu root/inject. */
+    public static boolean openGameNow(Context ctx, GameProfile.Profile profile) {
+        setSelectedPackage(ctx, profile.packageName);
+        FloatingLogoService.show(ctx);
+        WatchService.start(ctx);
+        boolean ok = launchGame(ctx, profile.packageName);
+        FloatingLogoService.show(ctx);
+        return ok;
+    }
     public static PlayResult playGame(Context ctx, GameProfile.Profile profile,
                                       LogListener L) {
-        // Logo floating muncul LANGSUNG, sebelum root/inject/libUE4 apa pun.
-        FloatingLogoService.show(ctx);
+        // Game yang ditekan LANGSUNG dibuka (termasuk bila sudah jalan di
+        // background) + logo floating muncul, sebelum root/inject/libUE4.
+        openGameNow(ctx, profile);
         String pkg = profile.packageName;
         L.log("=== Main: " + profile.label + " (" + pkg + ") ===");
         if (!RootUtil.isRooted()) {
@@ -227,6 +245,7 @@ public final class ModInjector {
     }
 
     /** Tulis perintah sekali jalan (tambah item, bunuh musuh, dsb.) dari UI aplikasi. */
+    private static int oneShotSeq;
     public static boolean writeOneShot(String key, int value) {
         String json = "{\"" + key + "\":" + value + "}";
         return RootUtil.writeRootFile(CMD_PATH, json);

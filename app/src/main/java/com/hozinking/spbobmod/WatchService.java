@@ -49,7 +49,7 @@ public class WatchService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
-        FloatingLogoService.show(this);
+        if (!FloatingLogoService.isShowing()) FloatingLogoService.show(this);
         startFg();
         handler = new Handler(Looper.getMainLooper());
         poller = new Runnable() {
@@ -94,11 +94,15 @@ public class WatchService extends Service {
     }
 
     private void tick() {
-        if (injecting) return;
+        if (injecting) { if (!FloatingLogoService.isShowing()) FloatingLogoService.show(this); return; }
         if (!prefs().getBoolean("auto_inject", true)) return;
 
         boolean anyRunning = false;
-        for (GameProfile.Profile p : GameProfile.ALL) {
+        java.util.List<GameProfile.Profile> order = new java.util.ArrayList<>();
+        String sel = ModInjector.selectedPackage(this);
+        for (GameProfile.Profile p : GameProfile.ALL) if (p.packageName.equals(sel)) order.add(p);
+        for (GameProfile.Profile p : GameProfile.ALL) if (!p.packageName.equals(sel)) order.add(p);
+        for (GameProfile.Profile p : order) {
             int pid = RootUtil.pidOf(p.packageName);
             int lastPid = (p.id == 1) ? lastPidBfbb : lastPidTcs;
             if (pid <= 0) {
@@ -111,6 +115,7 @@ public class WatchService extends Service {
             anyRunning = true;
             // Game terdeteksi: logo floating tampil langsung, sebelum inject.
             FloatingLogoService.show(this);
+            if (!auto) continue;
             if (pid == lastPid) continue; // sudah ditangani
 
             synchronized (retryState) {
