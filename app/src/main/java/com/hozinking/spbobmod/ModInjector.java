@@ -54,8 +54,19 @@ public final class ModInjector {
      *  waktu (tombol "Main" vs auto-inject WatchService vs probe).
      *  Tanpa ini dua thread berebut PTRACE_ATTACH ke pid game yang sama ->
      *  yang kalah dapat "Operation not permitted" (sudah di-trace pihak lain). */
-    private static final java.util.concurrent.atomic.AtomicBoolean INJECT_LOCK =
-            new java.util.concurrent.atomic.AtomicBoolean(false);
+    // Batas tunggu libUE4.so. 15 detik terbukti kurang di BFBB (loading awal +
+    // libUE4.so besar): log "belum terdeteksi 15 detik" lalu inject keburu jalan
+    // sebelum engine siap. Sekarang 120 detik, PID di-resolve ulang tiap putaran
+    // (proses game bisa restart/ganti PID saat loading, PID lama tidak akan pernah
+    // memuat libUE4.so).
+    static final int LIB_WAIT_SECONDS = 120;
+    // Inject TIDAK lagi fail-fast. Dulu WatchService (auto-inject) dan tombol Main
+    // berebut AtomicBoolean: yang kalah langsung gagal "inject sudah berjalan"
+    // walau yang menang kemudian gagal juga, dan tidak ada yang mencoba lagi untuk
+    // PID itu. Sekarang pemanggil kedua MENGANTRE (fair lock) sampai inject pertama
+    // selesai, lalu injectLocked memeriksa ulang status payload dari awal.
+    private static final java.util.concurrent.locks.ReentrantLock INJECT_LOCK =
+            new java.util.concurrent.locks.ReentrantLock(true);
 
     /** Listener log per langkah (MainActivity: tampil di log view; WatchService: logcat). */
     public interface LogListener {
@@ -104,6 +115,8 @@ public final class ModInjector {
      */
     public static PlayResult playGame(Context ctx, GameProfile.Profile profile,
                                       LogListener L) {
+        // Logo floating muncul LANGSUNG, sebelum root/inject/libUE4 apa pun.
+        FloatingLogoService.show(ctx);
         String pkg = profile.packageName;
         L.log("=== Main: " + profile.label + " (" + pkg + ") ===");
         if (!RootUtil.isRooted()) {
@@ -149,9 +162,9 @@ public final class ModInjector {
             return new PlayResult("gagal", "Game gagal jalan setelah diluncurkan.");
         }
         L.log("PID target: " + pid + ". Tunggu libUE4.so dimuat...");
-        boolean mapped = waitLibMapped(pid, "libUE4.so", 15);
+        boolean mapped = waitLibMapped(profile.packageName, pid, "libUE4.so", LIB_WAIT_SECONDS, L);
         if (!mapped) {
-            L.log("libUE4.so belum terdeteksi setelah 15 dtk — lanjut inject, "
+            L.log("libUE4.so belum terdeteksi setelah " + LIB_WAIT_SECONDS + " dtk — lanjut inject, "
                     + "payload akan menunggu sendiri.");
         }
         InjectResult r = inject(ctx, pkg, L, 20);
@@ -227,9 +240,21 @@ public final class ModInjector {
      * @param waitSecs berapa lama menunggu status pola muncul.
      */
     public static InjectResult inject(Context ctx, String pkg, LogListener L, int waitSecs) {
-        if (!INJECT_LOCK.compareAndSet(false, true)) {
-            L.log("Inject sudah berjalan di alur lain — lewati (anti-rebutan attach).");
-            return new InjectResult(false, "", false, null, "inject sudah berjalan");
+        FloatingLogoService.show(ctx);
+        if (INJECT_LOCK.isLocked()) {
+            L.log("Inject lain sedang berjalan — antre menunggu selesai (tidak gagal; "
+                    + "setelah antre status payload diperiksa ulang).");
+        }
+        boolean locked = false;
+        try {
+            locked = INJECT_LOCK.tryLock(240, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        if (!locked) {
+            L.log("Inject lain belum selesai setelah 240 dtk; logo floating tetap tampil, coba lagi.");
+            return new InjectResult(false, "", false, null,
+                    "inject lain belum selesai setelah 240 detik");
         }
         // Kumpulkan semua baris log run ini (tee) — disimpan ke satu file
         // per run oleh LogSaver, agar user bisa kirim log-nya tanpa logcat.
@@ -252,7 +277,7 @@ public final class ModInjector {
             }
             return r;
         } finally {
-            INJECT_LOCK.set(false);
+            INJECT_LOCK.unlock();
         }
     }
 
@@ -305,8 +330,21 @@ public final class ModInjector {
                 return new InjectResult(false, "", updateDetected, gameInfoLine,
                         "Game gagal dibuka otomatis.");
             }
-            L.log("Tunggu libUE4.so dimuat...");
-            waitLibMapped(pid, "libUE4.so", 10);
+        }
+        // SELALU tunggu libUE4.so, juga bila game sudah jalan sebelum inject
+        // (jalur WatchService/auto-inject dulu melewati tunggu ini sama sekali,
+        // sehingga attach terjadi saat engine belum dimuat).
+        L.log("Tunggu libUE4.so dimuat (maks " + LIB_WAIT_SECONDS + " dtk)...");
+        boolean libReady = waitLibMapped(pkg, pid, "libUE4.so", LIB_WAIT_SECONDS, L);
+        if (!libReady) {
+            L.log("libUE4.so belum terdeteksi setelah " + LIB_WAIT_SECONDS
+                    + " dtk; lanjut inject (payload ikut menunggu engine). "
+                    + "Logo floating tetap tampil.");
+        }
+        int freshPid = RootUtil.pidOf(pkg);
+        if (freshPid > 0 && freshPid != pid) {
+            L.log("PID game berganti " + pid + " -> " + freshPid + "; pakai PID terbaru.");
+            pid = freshPid;
         }
         L.log("PID target: " + pid);
 
@@ -447,16 +485,48 @@ public final class ModInjector {
     }
 
     /** Tunggu sampai lib bernama muncul di /proc/<pid>/maps (maks waitSecs detik). */
-    private static boolean waitLibMapped(int pid, String soname, int waitSecs) {
-        for (int i = 0; i < waitSecs; i++) {
-            RootUtil.Result c = RootUtil.su(
-                    "grep -c " + soname + " /proc/" + pid + "/maps 2>/dev/null");
-            if (c.code == 0) {
-                try {
-                    if (Integer.parseInt(c.out.trim()) > 0) return true;
-                } catch (Exception ignored) { /* lanjut poll */ }
+    private static boolean waitLibMapped(String pkg, int pid, String soname,
+                                         int timeoutSec, LogListener L) {
+        long deadline = System.currentTimeMillis() + timeoutSec * 1000L;
+        long started = System.currentTimeMillis();
+        long nextLog = started + 15000;
+        int currentPid = pid;
+        while (System.currentTimeMillis() < deadline) {
+            // Resolve ulang PID: proses awal BFBB bisa mati/diganti proses baru
+            // saat loading; menunggu /proc/<pid-lama>/maps tidak akan pernah berhasil.
+            int fresh = RootUtil.pidOf(pkg);
+            if (fresh > 0 && fresh != currentPid) {
+                if (L != null) L.log("PID game berganti " + currentPid + " -> " + fresh
+                        + " saat menunggu " + soname + ".");
+                currentPid = fresh;
             }
-            sleep1s();
+            if (currentPid > 0) {
+                RootUtil.Result r = RootUtil.su(
+                        "grep -c -F '" + soname + "' /proc/" + currentPid + "/maps 2>/dev/null");
+                // Output su bisa berisi baris lain; ambil angka terakhir yang valid.
+                int count = 0;
+                if (r != null && r.out != null) {
+                    for (String tok : r.out.trim().split("\s+")) {
+                        try { count = Integer.parseInt(tok); } catch (NumberFormatException ignored) { }
+                    }
+                }
+                if (count > 0) {
+                    if (L != null) L.log(soname + " terdeteksi di PID " + currentPid
+                            + " setelah " + ((System.currentTimeMillis() - started) / 1000) + " dtk.");
+                    return true;
+                }
+            }
+            long now = System.currentTimeMillis();
+            if (L != null && now >= nextLog) {
+                L.log("Masih menunggu " + soname + " (" + ((now - started) / 1000)
+                        + "/" + timeoutSec + " dtk, PID " + currentPid
+                        + "); logo floating tetap tampil.");
+                nextLog = now + 15000;
+            }
+            try { Thread.sleep(500); } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
         }
         return false;
     }

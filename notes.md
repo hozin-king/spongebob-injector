@@ -220,3 +220,22 @@ Yang TIDAK dilakukan demi performa:
 5. Bila ada pola yang gagal di build game user (game update): status
    melaporkan `pattern_gagal` — ekstrak ulang pola dari `libUE4.so` baru
    dengan `/tmp/extract_patterns.py` (atau minta user kirim `libUE4.so`).
+
+## v1.2.0 (2026-12-14) — logo floating langsung, libUE4 120 dtk, inject antre
+
+- Gejala dari log user (BFBB): `libUE4.so belum terdeteksi setelah 15 dtk`, lalu
+  inject gagal `inject sudah berjalan`, logo/menu floating tidak muncul.
+- Akar masalah: (1) tunggu libUE4 hanya 15 dtk di playGame dan 10 dtk di
+  injectLocked, dan jalur game-sudah-jalan/auto-inject melewati tunggu itu;
+  PID awal tidak di-resolve ulang. (2) `INJECT_LOCK` AtomicBoolean fail-fast:
+  WatchService vs tombol Main berebut, yang kalah langsung gagal; WatchService
+  menandai `lastPid` sebelum inject sehingga PID yang gagal tidak dicoba lagi.
+  (3) Satu-satunya logo/menu adalah ImGui di dalam payload, jadi inject gagal =
+  tidak ada apa pun yang tampil.
+- Perbaikan: `FloatingLogoService` (overlay Android, logo SP draggable + panel,
+  root-grant izin overlay + retry berkala) ditampilkan dari MainActivity
+  onCreate/onResume/doPlay, WatchService saat game terdeteksi, dan awal
+  playGame/inject. Tunggu libUE4 120 dtk di semua jalur + resolve PID ulang +
+  `grep -F`. Inject memakai fair `ReentrantLock` (antre maks 240 dtk, status
+  diperiksa ulang); WatchService retry maks 5x/PID jeda 15 dtk, `lastPid` hanya
+  setelah payload terbukti jalan. Versi 1.2.0 (versionCode 4).

@@ -51,6 +51,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        // Logo floating muncul LANGSUNG saat aplikasi dibuka, apa pun kondisinya
+        // (root/inject/libUE4 belum tentu siap). Bila izin overlay belum aktif,
+        // FloatingLogoService mencoba mengaktifkannya lewat root dan memasang
+        // logo begitu izin aktif.
+        FloatingLogoService.show(this);
         setContentView(R.layout.activity_main);
 
         tvRoot = findViewById(R.id.tvRoot);
@@ -79,7 +84,7 @@ public class MainActivity extends Activity {
 
         // Salin diagnosis (status + log) ke clipboard.
         findViewById(R.id.btnCopyDiag).setOnClickListener(v -> {
-            String diag = "Hozin SpongeBob Mod v1.1.1 — diagnosis\n"
+            String diag = "Hozin SpongeBob Mod v1.2.0 — diagnosis\n"
                     + tvStatus.getText().toString()
                     + "\n\nLog:\n" + tvLog.getText().toString();
             ClipboardManager cm = (ClipboardManager)
@@ -116,6 +121,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        FloatingLogoService.show(this);
         refreshGameInfo();
         refreshStatus();
         refreshOverlayStatus();
@@ -123,6 +129,12 @@ public class MainActivity extends Activity {
 
     /** Alur tombol "Main" untuk satu game (lihat ModInjector.playGame). */
     private void doPlay(GameProfile.Profile profile) {
+        // Logo dulu, baru urusan root/inject: user harus langsung melihat logo
+        // floating di game walau libUE4.so lambat atau inject mengantre.
+        FloatingLogoService.show(this);
+        if (!Settings.canDrawOverlays(this)) {
+            toast("Logo floating: mengaktifkan izin overlay... bila belum muncul, aktifkan izin overlay di layar utama");
+        }
         if (loadingDlg != null && loadingDlg.isShowing()) {
             toast("Proses masih berjalan — tutup loading dulu untuk mengulang");
             return;
@@ -151,7 +163,8 @@ public class MainActivity extends Activity {
     private void setupOverlayPermission() {
         findViewById(R.id.btnOverlay).setOnClickListener(v -> {
             if (Settings.canDrawOverlays(this)) {
-                toast("Izin overlay sudah aktif");
+                FloatingLogoService.show(this);
+                toast("Logo floating ditampilkan");
                 refreshOverlayStatus();
                 return;
             }
