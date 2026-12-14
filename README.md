@@ -90,10 +90,24 @@ semua hook/patch fail-safe (pola tidak cocok = jangan patch, laporkan).
 
 ## Status
 
-- v1.0.0 (kode): proyek lengkap, **belum pernah dikompilasi penuh**
+- v1.1.0 (kode): proyek lengkap, **belum pernah dikompilasi penuh**
   (Android SDK tidak ada di mesin ini; NDK tersedia — kompilasi native
   parsial saja). CI adalah bukti build penuh. Tes perangkat: menunggu HP root.
 - Ghidra BFBB masih berjalan saat proyek ini dibuat; hasilnya dilipat nanti.
 
 Lihat [notes.md](notes.md) untuk catatan build lengkap (dipakai ulang vs baru,
 keputusan, masalah compile, yang belum terverifikasi, langkah selanjutnya).
+
+## Referensi ImGui & injector root (v1.1.0)
+
+Menu internal Dear ImGui mengacu pada template
+[reveny/Android-ImGui-Mod-Menu](https://github.com/reveny/Android-ImGui-Mod-Menu)
+(hook `eglSwapBuffers`, input sentuh, tema gelap membulat). Bedanya:
+payload `libpayload.so` **tidak** dimuat loader/Zygisk, melainkan
+injector **root** aplikasi ini (`su` + `ptrace` + `dlopen` jarak jauh)
+ke proses game yang sedang berjalan. Target berdasarkan REA di
+`docs/rea/`: BFBB `com.hg.bfbb` dan The Cosmic Shake
+`com.hg.cosmicshake` (keduanya `libUE4.so` arm64). Remap-hide ala
+reveny tidak dipakai: remap harus dilakukan loader terpisah, payload
+yang me-remap dirinya sendiri akan memindahkan kode yang sedang
+berjalan.

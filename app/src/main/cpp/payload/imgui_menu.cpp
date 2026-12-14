@@ -71,6 +71,19 @@ static void imgui_init_once(EGLDisplay dpy, EGLSurface surf) {
     io.IniFilename = NULL;             // jangan tulis .ini (hemat I/O + storage)
     io.FontGlobalScale = g_font_scale;
     ImGui::StyleColorsDark();
+    // Tema aksen ala template reveny/Android-ImGui-Mod-Menu (referensi ImGui),
+    // tetapi payload ini dimuat injector root (su + ptrace + dlopen), bukan loader/Zygisk.
+    {
+        ImVec4 *c = ImGui::GetStyle().Colors;
+        const ImVec4 accent(1.00f, 0.85f, 0.20f, 1.00f); // kuning SpongeBob
+        c[ImGuiCol_CheckMark] = accent;
+        c[ImGuiCol_SliderGrab] = accent;
+        c[ImGuiCol_SliderGrabActive] = ImVec4(1.00f, 0.92f, 0.45f, 1.00f);
+        c[ImGuiCol_Header] = ImVec4(0.45f, 0.38f, 0.08f, 0.80f);
+        c[ImGuiCol_HeaderHovered] = ImVec4(0.65f, 0.55f, 0.12f, 0.90f);
+        c[ImGuiCol_Button] = ImVec4(0.35f, 0.30f, 0.08f, 1.00f);
+        c[ImGuiCol_ButtonHovered] = ImVec4(0.55f, 0.47f, 0.12f, 1.00f);
+    }
     // Gaya: sudut membulat, padding lega (ramah sentuh), kontras tinggi.
     ImGuiStyle &st = ImGui::GetStyle();
     st.WindowRounding = 10.0f;
@@ -154,7 +167,8 @@ static EGLBoolean hook_swap(EGLDisplay dpy, EGLSurface surf) {
         ImGui::Text("God: %s | ESP: %s (%d) | Kamera: %s",
                     g_st.god_applied ? "AKTIF" : "mati", esp_txt,
                     g_st.esp_count, g_st.cam_active ? "AKTIF" : "mati");
-        ImGui::Separator();
+        ImGui::TextDisabled("Root injector | ImGui ref: reveny/Android-ImGui-Mod-Menu");
+    ImGui::Separator();
 
         // Area scroll (wajib bisa di-scroll — daftar panjang di HP).
         ImGui::BeginChild("##scroll", ImVec2(0, -40), true);
