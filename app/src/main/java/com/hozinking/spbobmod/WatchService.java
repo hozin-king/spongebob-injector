@@ -26,7 +26,7 @@ import android.util.Log;
  * Toggle "Auto-inject" di MainActivity (default ON).
  * (Diadaptasi dari hozin-hcr-mod WatchService — tanpa OverlayService.)
  */
-public class WatchService extends Service {
+public class WatchService extends Service {     public static void start(Context ctx) { try { Intent i = new Intent(ctx, WatchService.class); if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i); else ctx.startService(i); } catch (Throwable ignored) { } }
 
     private static final String TAG = "SpBobMod";
     private static final String CH_ID = "spbobmod_watch";
@@ -115,7 +115,7 @@ public class WatchService extends Service {
             anyRunning = true;
             // Game terdeteksi: logo floating tampil langsung, sebelum inject.
             FloatingLogoService.show(this);
-            if (!auto) continue;
+            boolean auto = getSharedPreferences(ModInjector.PREFS, MODE_PRIVATE).getBoolean("auto_inject", true); if (!auto) continue;
             if (pid == lastPid) continue; // sudah ditangani
 
             synchronized (retryState) {
