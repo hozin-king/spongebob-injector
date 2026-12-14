@@ -126,7 +126,7 @@ public final class ModInjector {
         setSelectedPackage(ctx, profile.packageName);
         FloatingLogoService.show(ctx);
         WatchService.start(ctx);
-        boolean ok = launchGame(ctx, profile.packageName);
+        boolean ok = launchGame(ctx, profile.packageName, msg -> {});
         FloatingLogoService.show(ctx);
         return ok;
     }
