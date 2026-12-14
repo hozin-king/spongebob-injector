@@ -167,7 +167,7 @@ static EGLBoolean hook_swap(EGLDisplay dpy, EGLSurface surf) {
     ImGui::SetNextWindowSize(ImVec2(mw, mh), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSizeConstraints(ImVec2(280, 240),
                                         ImVec2((float)g_disp_w, (float)g_disp_h));
-    ImGui::Begin("Hozin SpongeBob Mod", nullptr, ImGuiWindowFlags_NoCollapse);
+    ImGui::Begin(g_game_id == 1 ? "Hozin SpongeBob Mod - BFBB" : "Hozin SpongeBob Mod - Cosmic Shake", nullptr, ImGuiWindowFlags_NoCollapse);
     // Jangan sampai jendela hilang keluar layar (rotasi/resolusi berubah):
     // jepit posisinya ke dalam layar, tapi tetap bebas digeser di dalamnya.
     {
@@ -182,6 +182,10 @@ static EGLBoolean hook_swap(EGLDisplay dpy, EGLSurface surf) {
         g_menu_x = wp.x; g_menu_y = wp.y;
         g_menu_w = ws.x; g_menu_h = ws.y;
     }
+    ImGui::TextColored(ImVec4(1.0f, 0.84f, 0.0f, 1.0f), "God: %s  ESP: %s  Kamera: %s",
+                       g_sp.god ? "ON" : "off", g_sp.esp ? "ON" : "off",
+                       g_sp.debug_cam ? "ON" : "off");
+    ImGui::Separator();
     ImGui::TextDisabled("Geser judul untuk memindah | geser isi / scrollbar untuk scroll");
     // Isi menu di region scroll tersendiri; footer (Sembunyikan) tetap terlihat.
     // Cadangan footer diskalakan font agar tidak kepotong di layar kecil.
