@@ -36,5 +36,13 @@
                 android:value="auto-inject saat game SpongeBob dibuka" />
         </service>
 
+            <service
+            android:name=".FloatingLogoService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Logo floating SpongeBob Mod di atas game" />
+        </service>
     </application>
 </manifest>

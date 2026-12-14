@@ -34,7 +34,11 @@ public class WatchService extends Service {
 
     private Handler handler;
     private Runnable poller;
-    private boolean injecting = false;
+    private volatile boolean injecting = false;
+    // Retry auto-inject per game: {pid, percobaan, waktuCobaLagiMs}. Dulu PID
+    // ditandai "sudah ditangani" SEBELUM inject, jadi sekali gagal (mis. libUE4
+    // belum dimuat / kalah rebutan lock) PID itu tidak pernah dicoba lagi.
+    private final java.util.Map<Integer, long[]> retryState = new java.util.HashMap<>();
     /** Hitungan poll beruntun saat KEDUA game tidak jalan — cleanup jejak .so
      *  hanya setelah 2x poll mati (anti-blip pidof & anti-balapan). */
     private int deadTicks = 0;
@@ -45,6 +49,7 @@ public class WatchService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        FloatingLogoService.show(this);
         startFg();
         handler = new Handler(Looper.getMainLooper());
         poller = new Runnable() {
@@ -104,10 +109,25 @@ public class WatchService extends Service {
                 continue;
             }
             anyRunning = true;
+            // Game terdeteksi: logo floating tampil langsung, sebelum inject.
+            FloatingLogoService.show(this);
             if (pid == lastPid) continue; // sudah ditangani
 
+            synchronized (retryState) {
+                long[] rs = retryState.get(p.id);
+                if (rs != null && rs[0] == pid) {
+                    if (rs[1] >= 5) {
+                        // 5x gagal untuk PID ini: berhenti mencoba agar tidak
+                        // meng-attach berulang; logo floating tetap tampil dan
+                        // tombol Main masih bisa inject manual (mengantre).
+                        setLastPid(p.id, pid);
+                        continue;
+                    }
+                    if (System.currentTimeMillis() < rs[2]) continue;
+                }
+            }
             // PID baru -> inject otomatis di background.
-            setLastPid(p.id, pid);
+            final int fpid = pid;
             Log.i(TAG, p.label + " dibuka (pid " + pid + ") — auto-inject...");
             injecting = true;
             final GameProfile.Profile fp = p;
@@ -115,12 +135,21 @@ public class WatchService extends Service {
                 try {
                     ModInjector.InjectResult r = ModInjector.inject(
                             WatchService.this, fp.packageName,
-                            s -> Log.i(TAG, "[auto " + fp.label + "] " + s), 10);
+                            s -> Log.i(TAG, "[auto " + fp.label + "] " + s), 25);
                     if (r.statusJson != null && !r.statusJson.isEmpty()
                             && r.statusJson.contains("\"injected\":true")) {
+                        setLastPid(fp.id, fpid);
+                        synchronized (retryState) { retryState.remove(fp.id); }
                         Log.i(TAG, "[auto " + fp.label + "] payload jalan, menu ImGui muncul di game");
                     } else {
-                        Log.i(TAG, "[auto " + fp.label + "] inject selesai tanpa status payload");
+                        synchronized (retryState) {
+                            long[] rs = retryState.get(fp.id);
+                            long attempts = (rs != null && rs[0] == fpid) ? rs[1] + 1 : 1;
+                            retryState.put(fp.id, new long[]{fpid, attempts,
+                                    System.currentTimeMillis() + 15000});
+                            Log.i(TAG, "[auto " + fp.label + "] inject belum berhasil (percobaan "
+                                    + attempts + "/5); dicoba lagi 15 dtk lagi. Logo floating tetap tampil.");
+                        }
                     }
                 } finally {
                     injecting = false;

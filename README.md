@@ -14,6 +14,31 @@ game yang sudah terbukti ada di disassembly.
 > dilakukan. Semua status "terbukti" di bawah artinya **terbukti di disassembly
 > (statis)**, bukan terbukti jalan di perangkat.
 
+## v1.2.0 — logo floating langsung muncul (perbaikan log BFBB)
+
+Log yang diperbaiki: `libUE4.so belum terdeteksi setelah 15 dtk` lalu inject gagal
+karena `inject sudah berjalan`, dan logo/menu floating tidak muncul di game.
+
+- **Logo floating Android `SP` muncul langsung apa pun kondisinya**
+  (`FloatingLogoService`, overlay `SYSTEM_ALERT_WINDOW`): ditampilkan segera saat
+  aplikasi dibuka, tombol **Main** ditekan, game terdeteksi WatchService, dan di
+  awal alur inject — tidak menunggu root, inject, hook ImGui, atau `libUE4.so`.
+  Bila izin overlay belum aktif, service mencoba mengaktifkannya lewat root
+  (`appops set SYSTEM_ALERT_WINDOW allow`) dan memasang logo begitu izin aktif,
+  dengan pengecekan ulang berkala. Logo bisa di-drag; ketuk logo membuka panel
+  (Tampilkan/Sembunyikan Menu Game, Buka Injector, Tutup Logo) dan mengirim
+  perintah tampil menu ke payload. Menu ImGui di dalam game tetap seperti semula.
+- **`libUE4.so` ditunggu sampai 120 detik** (bukan 15/10 detik), di semua jalur
+  inject (termasuk game yang sudah jalan / auto-inject WatchService yang dulu
+  melewati tunggu ini). PID game di-resolve ulang tiap putaran karena proses BFBB
+  bisa berganti PID saat loading; deteksi memakai `grep -F` di `/proc/<pid>/maps`
+  dan log progres tiap 15 detik.
+- **Inject tidak lagi gagal karena "sudah berjalan"**: pemanggil kedua (tombol Main
+  vs auto-inject WatchService) sekarang **mengantre** di fair lock sampai inject
+  pertama selesai, lalu status payload diperiksa ulang dari awal. WatchService juga
+  tidak lagi menandai PID sebagai ditangani sebelum inject berhasil: kegagalan
+  dicoba lagi sampai 5x per PID dengan jeda 15 detik.
+
 ## Cara pakai
 
 1. Install APK, beri izin notifikasi bila diminta, lalu aktifkan izin floating window/overlay ("Izinkan tampil di atas aplikasi lain") di layar utama.
