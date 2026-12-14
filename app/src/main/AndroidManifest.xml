@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- TIDAK ada SYSTEM_ALERT_WINDOW: menu mod adalah ImGui di dalam game,
-         bukan overlay View Android. -->
+    <!-- Izin floating window/overlay agar muncul di perizinan aplikasi
+         (Tampilkan di atas aplikasi lain). Menu fitur tetap floating ImGui di dalam game. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
