@@ -95,7 +95,7 @@ public class WatchService extends Service {     public static void start(Context
 
     private void tick() {
         if (injecting) { if (!FloatingLogoService.isShowing()) FloatingLogoService.show(this); return; }
-        if (!prefs().getBoolean("auto_inject", true)) return;
+        // auto-inject mati tidak menghentikan logo: logo harus muncul saat game terpilih dibuka
 
         boolean anyRunning = false;
         java.util.List<GameProfile.Profile> order = new java.util.ArrayList<>();
