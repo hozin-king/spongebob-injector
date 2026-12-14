@@ -59,7 +59,7 @@ public final class ModInjector {
     // sebelum engine siap. Sekarang 120 detik, PID di-resolve ulang tiap putaran
     // (proses game bisa restart/ganti PID saat loading, PID lama tidak akan pernah
     // memuat libUE4.so).
-    static final int LIB_WAIT_SECONDS = 20 // payload menunggu libUE4 sendiri; jangan gate 120 dtk di Java;
+    static final int LIB_WAIT_SECONDS = 20; // payload menunggu libUE4 sendiri
     // Inject TIDAK lagi fail-fast. Dulu WatchService (auto-inject) dan tombol Main
     // berebut AtomicBoolean: yang kalah langsung gagal "inject sudah berjalan"
     // walau yang menang kemudian gagal juga, dan tidak ada yang mencoba lagi untuk

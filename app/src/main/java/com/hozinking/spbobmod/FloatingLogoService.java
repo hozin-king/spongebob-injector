@@ -53,7 +53,7 @@ public class FloatingLogoService extends Service {
     private LinearLayout panel;
     private TextView status;
     private WindowManager.LayoutParams params;
-    private boolean userClosed = intent != null && "hide".equals(intent.getAction()); if (userClosed) { removeView(); return START_STICKY; }
+    private boolean userClosed = false;
     private boolean rootGrantRunning = false;
     private long lastRootGrantMs = 0;
 
@@ -83,7 +83,7 @@ public class FloatingLogoService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        userClosed = false;
+        userClosed = intent != null && "hide".equals(intent.getAction()); if (userClosed) { removeView(); return START_STICKY; }
         startAsForeground();
         ensureView();
         return START_STICKY;
