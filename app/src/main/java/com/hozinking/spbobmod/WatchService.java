@@ -5,6 +5,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Context;
+import android.content.pm.ServiceInfo;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
@@ -19,7 +20,7 @@ import android.util.Log;
  * - PID baru ketemu & belum di-inject -> inject otomatis -> menu ImGui
  *   muncul sendiri di game (payload auto-tampil saat pertama load).
  * - Game ditutup (pidof kosong) -> reset.
- * Tidak ada overlay Android — menu adalah ImGui di dalam game.
+ * Izin floating window/overlay dideklarasikan di manifest; menu fitur adalah floating ImGui di dalam game.
  *
  * Foreground service + notifikasi persisten agar tidak di-kill sistem.
  * Toggle "Auto-inject" di MainActivity (default ON).
@@ -69,7 +70,18 @@ public class WatchService extends Service {
                 .setContentText("Auto-inject berjalan (BFBB + Cosmic Shake)")
                 .setSmallIcon(android.R.drawable.ic_menu_manage)
                 .build();
-        startForeground(2, n);
+        try {
+            // Android 14+ (targetSdk 35): tipe FGS wajib eksplisit, samakan
+            // dengan foregroundServiceType=specialUse di manifest.
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(2, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            } else {
+                startForeground(2, n);
+            }
+        } catch (Exception e) {
+            // Jangan crash: polling tetap jalan, sistem mungkin membatasi.
+            Log.w(TAG, "startForeground gagal: " + e);
+        }
     }
 
     private SharedPreferences prefs() {

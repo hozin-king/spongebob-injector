@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Layar utama: dua kartu game (BFBB + Cosmic Shake) dengan tombol "Main",
-     toggle cadangan, status payload, dan log. Menu utama ada di DALAM game
-     (ImGui) — yang di sini hanya kontrol cadangan + diagnosis. -->
+     izin floating window/overlay, status payload, dan log. Semua fitur ada di floating ImGui DALAM game
+     (ImGui) — aplikasi utama hanya injector, izin overlay, status + diagnosis. -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -127,117 +127,52 @@
                 android:textSize="13sp" />
         </LinearLayout>
 
-        <!-- ====== TOGGLE CADANGAN ====== -->
+        <!-- ====== IZIN FLOATING WINDOW / OVERLAY ====== -->
+    <!-- Semua fitur mod ada di floating ImGui di dalam game, BUKAN di sini. -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:background="@color/card"
+        android:orientation="vertical"
+        android:padding="12dp">
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="Toggle cadangan (bila menu ImGui di dalam game belum bisa disentuh)"
+            android:text="Floating window / overlay"
             android:textColor="@color/text"
-            android:textSize="15sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
 
-        <Switch
-            android:id="@+id/swGod"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="God Mode"
-            android:textColor="@color/text" />
-        <Switch
-            android:id="@+id/swFly"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Fly (Terbang)"
-            android:textColor="@color/text" />
-        <Switch
-            android:id="@+id/swGhost"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Ghost / Noclip"
-            android:textColor="@color/text" />
-        <Switch
-            android:id="@+id/swCam"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Kamera Debug"
-            android:textColor="@color/text" />
-        <Switch
-            android:id="@+id/swSlomo"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Slomo"
-            android:textColor="@color/text" />
-        <Switch
-            android:id="@+id/swEsp"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="ESP Musuh"
-            android:textColor="@color/text" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="horizontal">
-
-            <Button
-                android:id="@+id/btnKillAll"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Bunuh Musuh"
-                android:textSize="12sp" />
-            <Button
-                android:id="@+id/btnUnlockLevels"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Buka Level"
-                android:textSize="12sp" />
-        </LinearLayout>
-        <LinearLayout
+        <TextView
+            android:id="@+id/tvOverlayStatus"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:orientation="horizontal">
+            android:text="Izin overlay: mengecek..."
+            android:textColor="@color/text_dim"
+            android:textSize="13sp" />
 
-            <Button
-                android:id="@+id/btnUnlockCostumes"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Buka Kostum"
-                android:textSize="12sp" />
-            <Button
-                android:id="@+id/btnUnlockAbilities"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Buka Ability"
-                android:textSize="12sp" />
-        </LinearLayout>
-
-        <LinearLayout
+        <Button
+            android:id="@+id/btnOverlay"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:orientation="horizontal">
+            android:backgroundTint="@color/sponge_yellow"
+            android:text="Izinkan tampil di atas aplikasi lain"
+            android:textColor="@color/black" />
 
-            <Button
-                android:id="@+id/btnShowMenu"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Tampilkan Menu" />
-            <Button
-                android:id="@+id/btnHideMenu"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Sembunyikan" />
-        </LinearLayout>
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Semua fitur (God, Fly, Ghost, Kamera, Slomo, ESP, Unlock, dll.) ada di floating ImGui di dalam game. Menu bisa digeser dari judulnya dan isinya bisa di-scroll."
+            android:textColor="@color/text_dim"
+            android:textSize="13sp" />
+    </LinearLayout>
 
-        <!-- ====== AUTO-INJECT + STATUS ====== -->
+    <!-- ====== AUTO-INJECT (WatchService) ====== -->
         <Switch
             android:id="@+id/swAutoInject"
             android:layout_width="match_parent"

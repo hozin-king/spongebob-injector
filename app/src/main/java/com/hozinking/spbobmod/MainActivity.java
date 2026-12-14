@@ -1,5 +1,6 @@
 package com.hozinking.spbobmod;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
@@ -9,7 +10,9 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.net.Uri;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -32,8 +35,8 @@ import java.util.Locale;
  *    menu ImGui muncul sendiri di game.
  *  - Game sudah jalan: ketuk Main -> inject langsung; bila sudah
  *    ter-inject, menu ImGui ditampilkan lagi (tanpa inject dua kali).
- * Menu utama ada di DALAM game (ImGui). Yang di sini hanya: status,
- * toggle cadangan (bila menu ImGui belum bisa disentuh), dan log.
+ * Semua fitur ada di floating ImGui DALAM game, BUKAN di aplikasi utama.
+ * Yang di sini hanya: injector, izin floating window/overlay, status, dan log.
  */
 public class MainActivity extends Activity {
 
@@ -41,7 +44,7 @@ public class MainActivity extends Activity {
     private TextView tvStateBfbb, tvStateTcs;
     private ScrollView svLog;
     private Switch swAuto;
-    private Switch swGod, swFly, swGhost, swCam, swSlomo, swEsp;
+    private TextView tvOverlayStatus;
     private AlertDialog loadingDlg;
     private TextView tvLoadingMsg;
 
@@ -59,12 +62,7 @@ public class MainActivity extends Activity {
         tvLog = findViewById(R.id.tvLog);
         svLog = findViewById(R.id.svLog);
         swAuto = findViewById(R.id.swAutoInject);
-        swGod = findViewById(R.id.swGod);
-        swFly = findViewById(R.id.swFly);
-        swGhost = findViewById(R.id.swGhost);
-        swCam = findViewById(R.id.swCam);
-        swSlomo = findViewById(R.id.swSlomo);
-        swEsp = findViewById(R.id.swEsp);
+        tvOverlayStatus = findViewById(R.id.tvOverlayStatus);
 
         // Tombol "Main" per game.
         Button btnMainBfbb = findViewById(R.id.btnMainBfbb);
@@ -72,33 +70,16 @@ public class MainActivity extends Activity {
         btnMainBfbb.setOnClickListener(v -> new Thread(() -> doPlay(GameProfile.BFBB)).start());
         btnMainTcs.setOnClickListener(v -> new Thread(() -> doPlay(GameProfile.TCS)).start());
 
-        // Aksi sekali jalan (cadangan — utama di menu ImGui).
-        findViewById(R.id.btnKillAll).setOnClickListener(v ->
-                oneShot("kill_all", 1, "Bunuh semua musuh (BFBB)"));
-        findViewById(R.id.btnUnlockLevels).setOnClickListener(v ->
-                oneShot("unlock_levels", 1, "Buka semua level (BFBB)"));
-        findViewById(R.id.btnUnlockCostumes).setOnClickListener(v ->
-                oneShot("unlock_costumes", 1, "Buka semua kostum (TCS)"));
-        findViewById(R.id.btnUnlockAbilities).setOnClickListener(v ->
-                oneShot("unlock_abilities", 1, "Buka semua ability"));
-
-        // Tampilkan / sembunyikan menu ImGui (game yang sedang ter-inject).
-        findViewById(R.id.btnShowMenu).setOnClickListener(v -> new Thread(() -> {
-            boolean ok = ModInjector.showMenu();
-            log("Tampilkan menu: " + (ok ? "OK" : "GAGAL"));
-            toast(ok ? "Menu ditampilkan di game" : "Gagal — game/payload belum jalan?");
-        }).start());
-        findViewById(R.id.btnHideMenu).setOnClickListener(v -> new Thread(() -> {
-            boolean ok = ModInjector.hideMenu();
-            log("Sembunyikan menu: " + (ok ? "OK" : "GAGAL"));
-        }).start());
+        // Izin floating window/overlay + notifikasi (fitur tetap di ImGui).
+        setupOverlayPermission();
+        requestNotificationPermission();
 
         // Refresh status payload.
         findViewById(R.id.btnRefreshStatus).setOnClickListener(v -> refreshStatus());
 
         // Salin diagnosis (status + log) ke clipboard.
         findViewById(R.id.btnCopyDiag).setOnClickListener(v -> {
-            String diag = "Hozin SpongeBob Mod v1.0.0 — diagnosis\n"
+            String diag = "Hozin SpongeBob Mod v1.1.1 — diagnosis\n"
                     + tvStatus.getText().toString()
                     + "\n\nLog:\n" + tvLog.getText().toString();
             ClipboardManager cm = (ClipboardManager)
@@ -113,15 +94,7 @@ public class MainActivity extends Activity {
 
         findViewById(R.id.btnExit).setOnClickListener(v -> doExit());
 
-        // Toggle cadangan: tulis cmd.json (payload baca tiap 0,5 dtk).
-        // Utama tetap menu ImGui di dalam game.
-        setupToggle(swGod, "god_mode", "God Mode");
-        setupToggle(swFly, "fly", "Fly");
-        setupToggle(swGhost, "ghost", "Ghost");
-        setupToggle(swCam, "debug_camera", "Kamera Debug");
-        setupToggle(swSlomo, "slomo", "Slomo");
-        setupToggle(swEsp, "esp", "ESP");
-
+        
         // auto-inject: default ON
         SharedPreferences p = getSharedPreferences(ModInjector.PREFS, Context.MODE_PRIVATE);
         swAuto.setChecked(p.getBoolean("auto_inject", true));
@@ -145,6 +118,7 @@ public class MainActivity extends Activity {
         super.onResume();
         refreshGameInfo();
         refreshStatus();
+        refreshOverlayStatus();
     }
 
     /** Alur tombol "Main" untuk satu game (lihat ModInjector.playGame). */
@@ -173,19 +147,45 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void oneShot(String key, int value, String label) {
-        new Thread(() -> {
-            boolean ok = ModInjector.writeOneShot(key, value);
-            log(label + ": " + (ok ? "perintah dikirim" : "GAGAL (cmd.json)"));
-            if (!ok) toast("Gagal kirim perintah — payload belum jalan?");
-        }).start();
+    /** Izin floating window/overlay (SYSTEM_ALERT_WINDOW). Fitur tetap di ImGui. */
+    private void setupOverlayPermission() {
+        findViewById(R.id.btnOverlay).setOnClickListener(v -> {
+            if (Settings.canDrawOverlays(this)) {
+                toast("Izin overlay sudah aktif");
+                refreshOverlayStatus();
+                return;
+            }
+            try {
+                Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + getPackageName()));
+                startActivity(i);
+            } catch (Exception e) {
+                // Sebagian ROM tidak menerima URI paket: buka daftar izin overlay.
+                try {
+                    startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
+                } catch (Exception e2) {
+                    toast("Buka Pengaturan > Aplikasi > Izin khusus > Tampilkan di atas aplikasi lain");
+                }
+            }
+        });
+        refreshOverlayStatus();
     }
 
-    private void setupToggle(Switch sw, String key, String label) {
-        sw.setOnCheckedChangeListener((v, on) -> new Thread(() -> {
-            boolean ok = ModInjector.writeToggle(key, on);
-            log(label + " " + (on ? "ON" : "OFF") + (ok ? "" : " — GAGAL (cmd.json)"));
-        }).start());
+    private void refreshOverlayStatus() {
+        if (tvOverlayStatus == null) return;
+        boolean ok = Settings.canDrawOverlays(this);
+        tvOverlayStatus.setText(ok
+                ? "Izin overlay: AKTIF — floating window diizinkan"
+                : "Izin overlay: BELUM aktif — ketuk tombol di bawah untuk mengizinkan");
+    }
+
+    /** POST_NOTIFICATIONS (Android 13+): tanpa ini notifikasi WatchService tak tampil. */
+    private void requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1001);
+        }
     }
 
     /** Info game terinstal (versi + libUE4.so) per kartu. */

@@ -5,7 +5,7 @@ Satu APK injector root untuk dua game SpongeBob Unreal Engine 4 di Android:
 dan **SpongeBob SquarePants: The Cosmic Shake** (`com.hg.cosmicshake`).
 
 Menu mod tampil **di dalam game** (Dear ImGui, render lewat hook `eglSwapBuffers`,
-input sentuh) — bukan overlay View Android. Inject lewat ptrace remote `dlopen`
+input sentuh). Izin floating window/overlay (`SYSTEM_ALERT_WINDOW`) dideklarasikan agar muncul di perizinan aplikasi; semua fitur hanya di floating ImGui ini, bukan di aplikasi utama. Inject lewat ptrace remote `dlopen`
 (pola hozin-hcr-mod). Payload native (C++) memanggil fungsi CheatManager bawaan
 game yang sudah terbukti ada di disassembly.
 
@@ -16,14 +16,14 @@ game yang sudah terbukti ada di disassembly.
 
 ## Cara pakai
 
-1. Install APK, beri izin notifikasi bila diminta.
+1. Install APK, beri izin notifikasi bila diminta, lalu aktifkan izin floating window/overlay ("Izinkan tampil di atas aplikasi lain") di layar utama.
 2. Pastikan game terinstal (BFBB / Cosmic Shake).
 3. Ketuk tombol **Main** di kartu game:
    - Game belum jalan: aplikasi meluncurkan game → auto-inject begitu
      `libUE4.so` muncul → menu ImGui **otomatis muncul** di dalam game.
    - Game sudah jalan: inject langsung. Bila payload sudah ter-inject,
      menu ImGui ditampilkan lagi (tanpa inject dua kali).
-4. Di dalam game: pakai menu (scroll ke bawah, kategori bisa dilipat).
+4. Di dalam game: semua fitur ada di floating ImGui. Menu tidak paten — geser judulnya untuk memindah, geser isi/scrollbar untuk scroll, kategori bisa dilipat.
    Tombol kuning **SP** (bisa di-drag) memunculkan lagi menu bila disembunyikan.
 5. Bila game dibuka dari luar aplikasi, WatchService auto-inject sendiri
    (toggle "Auto-inject" di layar utama).
