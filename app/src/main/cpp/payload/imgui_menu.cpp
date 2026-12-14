@@ -183,11 +183,14 @@ static EGLBoolean hook_swap(EGLDisplay dpy, EGLSurface surf) {
         g_menu_w = ws.x; g_menu_h = ws.y;
     }
     char esp_txt[96];
-    if (g_sp.esp) snprintf(esp_txt, sizeof(esp_txt), "ESP: ON (%d musuh)", g_st.esp_enemies);
-    else snprintf(esp_txt, sizeof(esp_txt), "ESP: off");
-    ImGui::Text("God: %s | %s | Kamera: %s", g_st.applied_god ? "ON" : "off", esp_txt,
-                g_st.applied_cam ? "ON" : "off");
-    ImGui::TextDisabled("Terapkan: %s", g_st.last_action[0] ? g_st.last_action : "-");
+    if (g_sp.esp && g_st.esp_state == 1)
+        snprintf(esp_txt, sizeof(esp_txt), "ESP: ON (%d musuh)", g_st.esp_count);
+    else if (g_sp.esp && g_st.esp_state == 2)
+        snprintf(esp_txt, sizeof(esp_txt), "ESP: mencari");
+    else
+        snprintf(esp_txt, sizeof(esp_txt), "ESP: off");
+    ImGui::Text("God: %s | %s | Kamera: %s", g_st.god_applied ? "ON" : "off", esp_txt,
+                g_st.cam_active ? "ON" : "off");
     ImGui::Separator();
     ImGui::TextDisabled("Geser judul untuk memindah | geser isi / scrollbar untuk scroll");
     // Isi menu di region scroll tersendiri; footer (Sembunyikan) tetap terlihat.
