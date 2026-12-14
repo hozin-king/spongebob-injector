@@ -506,7 +506,7 @@ public final class ModInjector {
                 // Output su bisa berisi baris lain; ambil angka terakhir yang valid.
                 int count = 0;
                 if (r != null && r.out != null) {
-                    for (String tok : r.out.trim().split("\s+")) {
+                    for (String tok : r.out.trim().split("\\s+")) {
                         try { count = Integer.parseInt(tok); } catch (NumberFormatException ignored) { }
                     }
                 }
