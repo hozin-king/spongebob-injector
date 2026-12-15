@@ -239,3 +239,11 @@ Yang TIDAK dilakukan demi performa:
   `grep -F`. Inject memakai fair `ReentrantLock` (antre maks 240 dtk, status
   diperiksa ulang); WatchService retry maks 5x/PID jeda 15 dtk, `lastPid` hanya
   setelah payload terbukti jalan. Versi 1.2.0 (versionCode 4).
+
+## v1.4.0 - fitur tidak bekerja (akar masalah)
+- Base libUE4 sebelumnya awal segmen r-xp, bukan base modul, sehingga VA pattern/GUObjectArray/GWorld meleset. Sekarang base = min(start-offset); pattern scan hanya segmen teks.
+- ProjectWorldToScreen pointer -> FVector by-value; FString ClientTravel char -> UTF-16.
+- Fitur+ESP dari worker thread -> hook UObject::ProcessEvent, tick di game thread, fallback worker, reapply saat pawn/PC/world berganti.
+- ESP std::vector<EspEntry>+Vector3 (pola bahan Kas), snapshot mutex, 100 ms, box head/foot.
+- ImGui GLSL 300 es/100 runtime, hook InputConsumer (pola Kas)+dedupe, fallback dlopen libEGL.
+- Referensi: video ImGui ESP auto-update, video external ImGui ESP/inject ptrace, bahan ImGui C++ Kas.

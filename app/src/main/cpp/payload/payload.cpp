@@ -306,24 +306,45 @@ static uintptr_t scan_pat(const uint8_t *base, size_t size,
 }
 
 // Cari segmen r-xp milik lib .so game di memori proses ini.
+static uintptr_t g_text_base = 0;
+static size_t g_text_size = 0;
 static bool find_lib(const char *soname, uintptr_t *out_base, size_t *out_size) {
     FILE *f = fopen("/proc/self/maps", "r");
     if (!f) return false;
     char line[1024];
-    bool ok = false;
+    uintptr_t mod_base = UINTPTR_MAX, mod_end = 0;
+    uintptr_t text_base = UINTPTR_MAX, text_end = 0;
+    size_t soname_len = strlen(soname);
     while (fgets(line, sizeof(line), f)) {
-        if (!strstr(line, soname)) continue;
-        if (!strstr(line, " r-xp ")) continue;
-        uintptr_t s = 0, e = 0;
-        if (sscanf(line, "%lx-%lx", &s, &e) == 2 && e > s) {
-            *out_base = s;
-            *out_size = (size_t)(e - s);
-            ok = true;
-            break;
+        char *path = strchr(line, '/');
+        if (!path) continue;
+        size_t path_len = strlen(path);
+        while (path_len && (path[path_len-1] == '\n' || path[path_len-1] == ' ')) path[--path_len] = 0;
+        if (path_len < soname_len || strcmp(path + path_len - soname_len, soname) != 0) continue;
+        if (path_len > soname_len && path[path_len - soname_len - 1] != '/') continue;
+        unsigned long long lo = 0, hi = 0, off = 0;
+        char perms[8] = {0};
+        if (sscanf(line, "%llx-%llx %7s %llx", &lo, &hi, perms, &off) != 4) continue;
+        uintptr_t candidate = (uintptr_t)(lo - off);
+        if (candidate < mod_base) mod_base = candidate;
+        if ((uintptr_t)hi > mod_end) mod_end = (uintptr_t)hi;
+        if (perms[2] == 'x') {
+            if ((uintptr_t)lo < text_base) text_base = (uintptr_t)lo;
+            if ((uintptr_t)hi > text_end) text_end = (uintptr_t)hi;
         }
     }
     fclose(f);
-    return ok;
+    if (mod_base == UINTPTR_MAX || mod_end <= mod_base) return false;
+    *out_base = mod_base;
+    *out_size = (size_t)(mod_end - mod_base);
+    if (text_base != UINTPTR_MAX && text_end > text_base) {
+        g_text_base = text_base;
+        g_text_size = (size_t)(text_end - text_base);
+    } else {
+        g_text_base = mod_base;
+        g_text_size = *out_size;
+    }
+    return true;
 }
 
 static bool mprotect_range(uintptr_t addr, size_t len) {
@@ -363,7 +384,8 @@ static bool patch1_verify(uintptr_t addr, uint8_t v) {
 SpState g_sp = { .menu_visible = true, .slomo_scale = 0.5f, .cam_speed = 5.0f,
                  .req_doubloon_type = 0 };
 SpStatus g_st = { 0 };
-EspData g_esp = { 0 };
+EspData g_esp;
+std::mutex g_esp_mutex;
 
 static const GameProfile *g_prof = NULL;
 static uintptr_t g_lib_base = 0;
@@ -485,7 +507,7 @@ static void resolve_patterns(void) {
     for (int i = 0; i < n; i++) {
         uintptr_t a = 0;
         if (tbl[i].unique) {
-            a = scan_pat((const uint8_t *)g_lib_base, g_lib_size,
+            a = scan_pat((const uint8_t *)g_text_base, g_text_size,
                          tbl[i].pat, tbl[i].mask, tbl[i].len);
             // Verifikasi tambahan: alamat hasil scan harus cocok dengan VA
             // yang diharapkan (toleransi: bila scan ketemu di VA lain, tetap
@@ -1017,9 +1039,10 @@ static void exec_travel_level(void) {
     }
     // FString menunjuk buffer heap (game menyalin URL secara sinkron).
     size_t len = strlen(g_sp.req_level_name);
-    char *copy = (char *)malloc(len + 1);
+    // TCHAR UE4 Android = UTF-16; FString char biasa terbaca sebagai sampah.
+    char16_t *copy = (char16_t *)malloc((len + 1) * sizeof(char16_t));
     if (!copy) { g_sp.req_travel_level = 0; return; }
-    memcpy(copy, g_sp.req_level_name, len + 1);
+    for (size_t i = 0; i <= len; i++) copy[i] = (char16_t)(unsigned char)g_sp.req_level_name[i];
     FString url = { copy, (int32_t)(len + 1), (int32_t)(len + 1) };
     FGuid guid = { 0, 0, 0, 0 };
     p_ClientTravel(g_pc, &url, 0 /* TRAVEL_Absolute */, false, guid);
@@ -1063,7 +1086,13 @@ static void apply_cam_move(void) {
     float pr = rot.pitch * 0.0174532925f, yr = rot.yaw * 0.0174532925f;
     float cp = cosf(pr), sp = sinf(pr), cy = cosf(yr), sy = sinf(yr);
     // UE: forward=(cp*cy, cp*sy, sp), right=(-sy, cy, 0), up=(0,0,1)
-    float step = g_sp.cam_speed * 0.1f; // 100 ms per tick
+    static long long last_cam_ms = 0;
+    long long now_cam_ms = mono_ms();
+    float dt = last_cam_ms ? (float)(now_cam_ms - last_cam_ms) / 1000.0f : 0.033f;
+    last_cam_ms = now_cam_ms;
+    if (dt < 0.001f) dt = 0.001f;
+    if (dt > 0.25f) dt = 0.25f;
+    float step = g_sp.cam_speed * dt; // 100 ms per tick
     loc.x += (cp * cy * g_sp.cam_move_f - sy * g_sp.cam_move_r) * step;
     loc.y += (cp * sy * g_sp.cam_move_f + cy * g_sp.cam_move_r) * step;
     loc.z += (sp * g_sp.cam_move_f + g_sp.cam_move_u) * step;
@@ -1106,7 +1135,7 @@ static void esp_refresh(void) {
     }
     // Buffer lokal statis (tidak ada alokasi di loop): kumpulkan dulu,
     // lalu salin ke g_esp sekali (render membaca snapshot utuh).
-    static EspEntry tmp[ESP_MAX];
+    static std::vector<EspEntry> tmp; tmp.reserve(ESP_MAX);
     int found = 0;
     int scanned = 0;
     const int SCAN_MAX = 200000; // batas kerja per refresh (hemat CPU)
@@ -1147,7 +1176,7 @@ static void esp_refresh(void) {
             FVector loc;
             if (!get_actor_location(obj, &loc)) continue;
             FVector2D scr = { -1, -1 };
-            if (!p_ProjectW2S(g_pc, &loc, &scr, true)) continue;
+            if (!p_ProjectW2S(g_pc, loc, &scr, true)) continue;
             if (scr.x < -100.0f || scr.y < -100.0f ||
                 scr.x > 10000.0f || scr.y > 10000.0f) continue;
             float dx = loc.x - my_loc.x, dy = loc.y - my_loc.y, dz = loc.z - my_loc.z;
@@ -1166,9 +1195,10 @@ static void esp_refresh(void) {
                         hp_raw = *(float *)((char *)comp + g_prof->dmg_recv_health_off);
                 }
             }
-            EspEntry *e = &tmp[found++];
+            tmp.push_back(EspEntry{}); EspEntry *e = &tmp.back(); found++;
             e->sx = scr.x; e->sy = scr.y;
-            e->wx = loc.x; e->wy = loc.y; e->wz = loc.z;
+            e->world = {loc.x, loc.y, loc.z};
+        { FVector head = loc; head.z += 90.0f; FVector foot = loc; foot.z -= 90.0f; FVector2D hs{}, fs{}; e->head_y = p_ProjectW2S(g_pc, head, &hs, true) ? hs.y : scr.y - 40.0f; e->foot_y = p_ProjectW2S(g_pc, foot, &fs, true) ? fs.y : scr.y + 40.0f; }
             e->dist = dist;
             e->hp = -1.0f; // fraksi butuh HP max — belum dipetakan
             e->hp_raw = hp_raw;
@@ -1178,9 +1208,7 @@ static void esp_refresh(void) {
         }
     }
     // Salin snapshot (render thread membaca g_esp).
-    for (int i = 0; i < found; i++) g_esp.entries[i] = tmp[i];
-    g_esp.count = found;
-    g_esp.updated_ms = mono_ms();
+    esp_publish(std::move(tmp), mono_ms());
     g_st.esp_count = found;
     g_st.esp_state = (found > 0) ? 1 : 3; // 1=aktif, 3=tidak ada musuh
 }
@@ -1200,18 +1228,19 @@ static void aimbot_tick(void) {
     // layar — jarak sudah dihitung worker saat refresh; pakai itu.)
     int best = -1;
     float best_d = 1e9f;
-    for (int i = 0; i < g_esp.count; i++) {
-        if (!g_esp.entries[i].visible) continue;
-        if (g_esp.entries[i].dist >= 0 && g_esp.entries[i].dist < best_d) {
-            best_d = g_esp.entries[i].dist;
+    std::vector<EspEntry> esp_entries = esp_snapshot();
+    for (int i = 0; i < (int)esp_entries.size(); i++) {
+        if (!esp_entries[i].visible) continue;
+        if (esp_entries[i].dist >= 0 && esp_entries[i].dist < best_d) {
+            best_d = esp_entries[i].dist;
             best = i;
         }
     }
     if (best < 0) return;
     // Posisi dunia musuh tersimpan di entri ESP (diisi worker saat refresh).
-    float dx = g_esp.entries[best].wx - my_loc.x;
-    float dy = g_esp.entries[best].wy - my_loc.y;
-    float dz = g_esp.entries[best].wz - my_loc.z;
+    float dx = esp_entries[best].world.x - my_loc.x;
+    float dy = esp_entries[best].world.y - my_loc.y;
+    float dz = esp_entries[best].world.z - my_loc.z;
     float horiz = sqrtf(dx * dx + dy * dy);
     if (horiz < 1.0f) return;
     // UE: yaw 0 = +X, pitch positif = melihat ke atas (derajat).
@@ -1289,6 +1318,72 @@ static bool another_payload_loaded(const char *self_path) {
     return found;
 }
 
+// ---- Game thread dispatch ----
+// Fungsi UE hanya aman dari game thread. Pola bahan Kas/video referensi:
+// hook fungsi yang dipanggil game tiap frame (UObject::ProcessEvent,
+// ter-pattern-scan auto-update), jalankan fitur di sana. Worker hanya
+// baca cmd.json + tulis status; fallback worker bila hook gagal.
+static ProcessEvent_t orig_ProcessEvent = NULL;
+static volatile int g_gt_hook_ok = 0;
+static long long g_gt_last_ms = 0;
+static thread_local bool g_in_gt_tick = false;
+static void game_thread_tick(void) {
+    resolve_instances();
+    static void *prev_world = NULL, *prev_pc = NULL, *prev_pawn = NULL, *prev_cm = NULL;
+    if (g_world != prev_world || g_pc != prev_pc || g_pawn != prev_pawn || g_cm != prev_cm) {
+        prev_world = g_world; prev_pc = g_pc; prev_pawn = g_pawn; prev_cm = g_cm;
+        g_god_applied = false; g_move_mode = -1;
+        g_cam_applied = false; g_slomo_applied = false;
+        g_fly_cheat_tried = false;
+        esp_clear(); g_st.esp_count = 0;
+    }
+    static bool last_god = false, last_fly = false, last_ghost = false;
+    static bool last_cam = false, last_slomo = false;
+    if (g_sp.god != last_god) { LOGI("god mode %s", g_sp.god ? "ON" : "OFF"); last_god = g_sp.god; }
+    if (g_sp.fly != last_fly) { LOGI("fly %s", g_sp.fly ? "ON" : "OFF"); last_fly = g_sp.fly; g_fly_cheat_tried = false; }
+    if (g_sp.ghost != last_ghost) { LOGI("ghost %s", g_sp.ghost ? "ON" : "OFF"); last_ghost = g_sp.ghost; }
+    if (g_sp.debug_cam != last_cam) { LOGI("kamera debug %s", g_sp.debug_cam ? "ON" : "OFF"); last_cam = g_sp.debug_cam; }
+    if (g_sp.slomo != last_slomo) { LOGI("slomo %s", g_sp.slomo ? "ON" : "OFF"); last_slomo = g_sp.slomo; }
+    apply_god(g_sp.god);
+    if (g_sp.fly && g_prof->id == GAME_TCS) try_fly_cheat_tcs();
+    apply_move_mode();
+    apply_ghost(g_sp.ghost);
+    apply_debug_cam(g_sp.debug_cam);
+    apply_slomo();
+    apply_cam_move();
+    exec_requests();
+    aimbot_tick();
+    long long now = mono_ms();
+    static long long last_esp_ms = 0, last_esp_validate = 0;
+    if (!g_layout_ok && now - last_esp_validate >= 5000) {
+        last_esp_validate = now;
+        validate_esp_layout();
+    }
+    if (g_sp.esp) {
+        if (now - last_esp_ms >= 100) { last_esp_ms = now; esp_refresh(); }
+    } else if (g_st.esp_count) {
+        esp_clear(); g_st.esp_count = 0;
+    }
+}
+static void hook_ProcessEvent(void *obj, void *func, void *parms) {
+    if (!g_in_gt_tick) {
+        long long now = mono_ms();
+        if (now - g_gt_last_ms >= 33) {
+            g_gt_last_ms = now;
+            g_in_gt_tick = true;
+            game_thread_tick();
+            g_in_gt_tick = false;
+        }
+    }
+    if (orig_ProcessEvent) orig_ProcessEvent(obj, func, parms);
+}
+static void install_game_thread_hook(void) {
+    if (g_gt_hook_ok || !p_ProcessEvent) return;
+    int rc = DobbyHook((void *)p_ProcessEvent, (void *)hook_ProcessEvent,
+                       (void **)&orig_ProcessEvent);
+    g_gt_hook_ok = (rc == 0 && orig_ProcessEvent != NULL);
+    LOGI("game-thread hook ProcessEvent rc=%d ok=%d", rc, g_gt_hook_ok);
+}
 static void *init_thread(void *arg) {
     (void)arg;
     boot_stage("find_base");
@@ -1345,61 +1440,18 @@ static void *init_thread(void *arg) {
     boot_stage("hook_imgui");
     imgui_menu_init(g_lib_base, (int)g_prof->id);
 
-    // Loop worker: tick 100 ms; baca cmd 0,5 dtk; ESP 1 dtk; status 2 dtk.
-    bool last_god = g_sp.god, last_fly = g_sp.fly, last_ghost = g_sp.ghost;
-    bool last_cam = g_sp.debug_cam, last_slomo = g_sp.slomo;
+    // Loop worker: baca cmd 0,5 dtk; status 2 dtk. Fitur di game thread.
+    install_game_thread_hook();
     int tick = 0;
-    long long last_esp_validate = mono_ms();
     write_status("siap");
     boot_stage("done");
     LOGI("init selesai");
-
     for (;;) {
-        if (tick % 5 == 0) read_flags(); // 0,5 dtk
-        resolve_instances();
-        // Toggle (hanya bila berubah — log sekali per perubahan).
-        if (g_sp.god != last_god) {
-            LOGI("god mode %s", g_sp.god ? "ON" : "OFF");
-            last_god = g_sp.god;
-        }
-        if (g_sp.fly != last_fly) {
-            LOGI("fly %s", g_sp.fly ? "ON" : "OFF");
-            last_fly = g_sp.fly;
-            g_fly_cheat_tried = false; // coba lagi saat ON berikutnya
-        }
-        if (g_sp.ghost != last_ghost) {
-            LOGI("ghost %s", g_sp.ghost ? "ON" : "OFF");
-            last_ghost = g_sp.ghost;
-        }
-        if (g_sp.debug_cam != last_cam) {
-            LOGI("kamera debug %s", g_sp.debug_cam ? "ON" : "OFF");
-            last_cam = g_sp.debug_cam;
-        }
-        if (g_sp.slomo != last_slomo) {
-            LOGI("slomo %s", g_sp.slomo ? "ON" : "OFF");
-            last_slomo = g_sp.slomo;
-        }
-        apply_god(g_sp.god);
-        if (g_sp.fly && g_prof->id == GAME_TCS) try_fly_cheat_tcs();
-        apply_move_mode();
-        apply_ghost(g_sp.ghost);
-        apply_debug_cam(g_sp.debug_cam);
-        apply_slomo();
-        exec_requests();
-        apply_cam_move();
-        aimbot_tick();
-        if (tick % 10 == 0) { // 1 dtk
-            if (!g_layout_ok &&
-                mono_ms() - last_esp_validate > 30000) {
-                last_esp_validate = mono_ms();
-                g_layout_ok = validate_esp_layout();
-            }
-            if (g_sp.esp) esp_refresh();
-            else { g_esp.count = 0; g_st.esp_state = 0; }
-        }
-        if (tick % 20 == 0) write_status("siap"); // heartbeat ~2 dtk
+        if (tick % 5 == 0) read_flags();
+        if (!g_gt_hook_ok) game_thread_tick();
+        if (tick % 20 == 0) write_status("loop");
         tick++;
-        usleep(100000); // 100 ms
+        usleep(100 * 1000);
     }
     return NULL;
 }

@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include <unistd.h>
@@ -99,7 +100,10 @@ static void imgui_init_once(EGLDisplay dpy, EGLSurface surf) {
     st.ItemSpacing = ImVec2(8, 8);
     st.ScrollbarSize = 22.0f * g_font_scale;          // scrollbar mudah disentuh
     st.GrabMinSize = 24.0f;
-    if (!ImGui_ImplOpenGL3_Init("#version 100")) {
+    const char *gl_ver = (const char *)glGetString(GL_VERSION);
+    bool gles3 = gl_ver && strstr(gl_ver, "OpenGL ES 3") != NULL;
+    LOGI("GL_VERSION=%s", gl_ver ? gl_ver : "?");
+    if (!ImGui_ImplOpenGL3_Init(gles3 ? "#version 300 es" : "#version 100")) {
         LOGE("ImGui_ImplOpenGL3_Init gagal");
         return;
     }
@@ -135,14 +139,18 @@ static EGLBoolean hook_swap(EGLDisplay dpy, EGLSurface surf) {
     ImGui::NewFrame();
 
     // ---------- ESP (hanya bila aktif) ----------
-    if (g_sp.esp && g_esp.count > 0) {
+    std::vector<EspEntry> esp_entries = g_sp.esp ? esp_snapshot() : std::vector<EspEntry>{};
+    if (!esp_entries.empty()) {
         ImDrawList *dl = ImGui::GetForegroundDrawList();
         char label[64];
-        for (int i = 0; i < g_esp.count; i++) {
-            const EspEntry *e = &g_esp.entries[i];
-            float x = e->sx, y = e->sy;
-            // Kotak 50x80 di sekitar posisi layar (tengah badan).
-            float hw = 25.0f * g_font_scale, hh = 40.0f * g_font_scale;
+        for (int i = 0; i < (int)esp_entries.size(); i++) {
+            const EspEntry *e = &esp_entries[i];
+            float x = e->sx;
+            float hh = (e->foot_y - e->head_y) * 0.5f;
+            if (!(hh > 8.0f)) hh = 40.0f * g_font_scale;
+            if (hh > g_disp_h * 0.6f) hh = g_disp_h * 0.6f;
+            float y = (e->foot_y > e->head_y) ? (e->head_y + e->foot_y) * 0.5f : e->sy;
+            float hw = hh * 0.45f;
             ImU32 col = e->visible ? IM_COL32(80, 255, 120, 255)
                                    : IM_COL32(255, 170, 60, 255);
             dl->AddRect(ImVec2(x - hw, y - hh), ImVec2(x + hw, y + hh), col, 0.0f, 0, 2.0f);
@@ -425,12 +433,29 @@ static bool point_in_rect(float x, float y, float rx, float ry, float rw, float 
     return x >= rx && x <= rx + rw && y >= ry && y <= ry + rh;
 }
 
+typedef void (*InputConsumerInit_t)(void *, void *, const void *);
+static InputConsumerInit_t orig_input_consumer = NULL;
+static int hook_predispatch(AInputQueue *queue, AInputEvent *event);
+static void hook_input_consumer(void *consumer, void *event, const void *message) {
+    if (orig_input_consumer) orig_input_consumer(consumer, event, message);
+    hook_predispatch(NULL, (AInputEvent *)event);
+}
 static int hook_predispatch(AInputQueue *queue, AInputEvent *event) {
     int orig_rc = 0;
-    if (orig_predispatch) orig_rc = orig_predispatch(queue, event);
+    if (queue && orig_predispatch) orig_rc = orig_predispatch(queue, event);
     if (orig_rc != 0) return orig_rc;
     if (!g_imgui_ready) return 0;
     if (AInputEvent_getType(event) != AINPUT_EVENT_TYPE_MOTION) return 0;
+    {
+        static int32_t last_action = -1; static float last_x = -1, last_y = -1;
+        static long long last_ms = 0;
+        struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
+        long long now = (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+        int32_t act0 = AMotionEvent_getAction(event);
+        float x0 = AMotionEvent_getX(event, 0), y0 = AMotionEvent_getY(event, 0);
+        if (act0 == last_action && x0 == last_x && y0 == last_y && now - last_ms < 30) return 0;
+        last_action = act0; last_x = x0; last_y = y0; last_ms = now;
+    }
 
     int32_t action = AMotionEvent_getAction(event);
     int32_t act = action & AMOTION_EVENT_ACTION_MASK;
@@ -536,6 +561,7 @@ void imgui_menu_init(uintptr_t lib_base, int game_id) {
     g_hooks_installed = true;
     // Hook eglSwapBuffers (libEGL).
     void *swap = dlsym(RTLD_DEFAULT, "eglSwapBuffers");
+    if (!swap) { void *h = dlopen("libEGL.so", RTLD_NOW | RTLD_GLOBAL); if (h) swap = dlsym(h, "eglSwapBuffers"); }
     if (swap) {
         if (DobbyHook(swap, (void *)hook_swap, (void **)&orig_swap) == 0) {
             LOGI("hook eglSwapBuffers terpasang");
@@ -557,5 +583,21 @@ void imgui_menu_init(uintptr_t lib_base, int game_id) {
         }
     } else {
         LOGE("AInputQueue_preDispatchEvent tidak ketemu (dlsym)");
+    }
+    {
+        const char *sym = "_ZN7android13InputConsumer21initializeMotionEventEPNS_11MotionEventEPKNS_12InputMessageE";
+        void *target = dlsym(RTLD_DEFAULT, sym);
+        const char *libs[] = {"libinput.so", "libandroid.so"};
+        for (int i = 0; !target && i < 2; i++) {
+            void *h = dlopen(libs[i], RTLD_NOW | RTLD_GLOBAL);
+            if (h) target = dlsym(h, sym);
+        }
+        if (target && DobbyHook(target, (void *)hook_input_consumer,
+                                (void **)&orig_input_consumer) == 0) {
+            g_input_ok = true;
+            LOGI("hook InputConsumer terpasang");
+        } else {
+            LOGI("hook InputConsumer tidak terpasang");
+        }
     }
 }

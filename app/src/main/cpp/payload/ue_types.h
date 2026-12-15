@@ -16,7 +16,7 @@ typedef struct { float x, y, z; } FVector;      // 12 byte
 typedef struct { float x, y; } FVector2D;       // 8 byte
 typedef struct { float pitch, yaw, roll; } FRotator; // 12 byte (Pitch,Yaw,Roll)
 typedef struct { int32_t index, number; } FName; // 8 byte (Index, Number)
-typedef struct { char *data; int32_t num, max; } FString; // 16 byte (Data, Num, Max)
+typedef struct { const char16_t *data; /* TCHAR UE4 Android = UTF-16 */ int32_t num, max; } FString; // 16 byte (Data, Num, Max)
 typedef struct { uint32_t a, b, c, d; } FGuid;   // 16 byte
 
 // UWorld::GetFirstPlayerController() — this = UWorld*
@@ -43,7 +43,7 @@ typedef void (*Slomo_t)(void *cm, float scale);                   // UCheatManag
 typedef void (*DebugCamera_t)(void *cm);                          // Toggle/Enable/DisableDebugCamera
 // --- ESP / aimbot (native, TERBUKTI ada di dynsym) ---
 // bool UGameplayStatics::ProjectWorldToScreen(PC, const FVector&, FVector2D&, bool)
-typedef bool (*ProjectWorldToScreen_t)(void *pc, const FVector *world, FVector2D *screen, bool viewport_relative);
+typedef bool (*ProjectWorldToScreen_t)(void *pc, FVector world, FVector2D *screen, bool viewport_relative);
 // bool AController::LineOfSightTo(const AActor*, FVector ViewPoint, bool) const
 typedef bool (*LineOfSightTo_t)(const void *ctrl, const void *other, FVector viewpoint, bool alt);
 // FRotator AController::GetControlRotation() const

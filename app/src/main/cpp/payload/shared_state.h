@@ -14,13 +14,18 @@
 // - ESP: worker mengisi g_esp[] max 64 entri tiap 1 detik; render hanya baca.
 #include <stdbool.h>
 #include <stdint.h>
+#include <mutex>
+#include <utility>
+#include <vector>
 
 #define ESP_MAX 64
 #define LEVEL_NAME_MAX 128
 
+typedef struct { float x, y, z; } Vector3;
 typedef struct {
-    float sx, sy;      // posisi layar (piksel); <0 bila di luar layar
-    float wx, wy, wz;  // posisi dunia (untuk aimbot; cm game)
+    float sx, sy;
+    float head_y, foot_y;      // posisi layar (piksel); <0 bila di luar layar
+    Vector3 world;  // posisi dunia (cm)
     float dist;        // jarak dari pemain (meter game); -1 bila tidak diketahui
     float hp;          // 0..1 (fraksi) atau -1 bila tidak diketahui (max HP belum dipetakan)
     float hp_raw;      // HP mentah (TCS: float di DamageReceiver+0x1DC); -1 bila tidak dibaca
@@ -74,7 +79,7 @@ typedef struct {
 } SpStatus;
 
 typedef struct {
-    EspEntry entries[ESP_MAX];
+    std::vector<EspEntry> entries;
     volatile int count;
     volatile long long updated_ms; // mono_ms saat terakhir diisi worker
 } EspData;
@@ -83,3 +88,22 @@ typedef struct {
 extern SpState g_sp;
 extern SpStatus g_st;
 extern EspData g_esp;
+extern std::mutex g_esp_mutex;
+// ESP pakai std::vector (pola bahan Kas): snapshot diganti utuh di bawah
+// mutex, entri lama tidak menumpuk dan render tidak membaca data setengah jadi.
+inline void esp_publish(std::vector<EspEntry> &&entries, long long now_ms) {
+    std::lock_guard<std::mutex> lock(g_esp_mutex);
+    g_esp.count = (int)entries.size();
+    g_esp.entries = std::move(entries);
+    g_esp.updated_ms = now_ms;
+}
+inline std::vector<EspEntry> esp_snapshot() {
+    std::lock_guard<std::mutex> lock(g_esp_mutex);
+    return g_esp.entries;
+}
+inline void esp_clear() {
+    std::lock_guard<std::mutex> lock(g_esp_mutex);
+    g_esp.entries.clear();
+    g_esp.count = 0;
+    g_esp.updated_ms = 0;
+}
