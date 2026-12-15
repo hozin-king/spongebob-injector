@@ -51,11 +51,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        // Logo floating muncul LANGSUNG saat aplikasi dibuka, apa pun kondisinya
-        // (root/inject/libUE4 belum tentu siap). Bila izin overlay belum aktif,
-        // FloatingLogoService mencoba mengaktifkannya lewat root dan memasang
-        // logo begitu izin aktif.
-        FloatingLogoService.show(this);
+        // Logo floating TIDAK muncul saat aplikasi dibuka. Logo hanya
+        // muncul setelah pengguna mengetuk tombol Main yang membuka game
+        // (armForGame di ModInjector.openGameNow). Di sini gerbang dimatikan
+        // dan logo lama (bila ada) disembunyikan.
+        FloatingLogoService.mainAppForeground = true; FloatingLogoService.disarm(this);
         setContentView(R.layout.activity_main);
 
         tvRoot = findViewById(R.id.tvRoot);
@@ -119,12 +119,12 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    protected void onPause() { super.onPause(); FloatingLogoService.mainAppForeground = false; FloatingLogoService.show(this); }
+    protected void onPause() { super.onPause(); FloatingLogoService.mainAppForeground = false; } // JANGAN show di sini: onPause juga terjadi saat dialog izin; logo hanya dari tombol Main
 
     @Override
     protected void onResume() {
         super.onResume();
-        FloatingLogoService.mainAppForeground = true; FloatingLogoService.hide(this); WatchService.start(this);
+        FloatingLogoService.mainAppForeground = true; FloatingLogoService.disarm(this); WatchService.start(this);
         refreshGameInfo();
         refreshStatus();
         refreshOverlayStatus();
@@ -134,7 +134,7 @@ public class MainActivity extends Activity {
     private void doPlay(GameProfile.Profile profile) {
         // Logo dulu, baru urusan root/inject: user harus langsung melihat logo
         // floating di game walau libUE4.so lambat atau inject mengantre.
-        FloatingLogoService.show(this);
+        FloatingLogoService.armForGame(this);
         if (!Settings.canDrawOverlays(this)) {
             toast("Logo floating: mengaktifkan izin overlay... bila belum muncul, aktifkan izin overlay di layar utama");
         }
@@ -166,8 +166,8 @@ public class MainActivity extends Activity {
     private void setupOverlayPermission() {
         findViewById(R.id.btnOverlay).setOnClickListener(v -> {
             if (Settings.canDrawOverlays(this)) {
-                FloatingLogoService.show(this);
-                toast("Logo floating ditampilkan");
+                FloatingLogoService.disarm(this);
+                toast("Izin overlay aktif — logo muncul saat ketuk Main membuka game");
                 refreshOverlayStatus();
                 return;
             }

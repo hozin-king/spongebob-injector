@@ -59,7 +59,7 @@ public final class ModInjector {
     // sebelum engine siap. Sekarang 120 detik, PID di-resolve ulang tiap putaran
     // (proses game bisa restart/ganti PID saat loading, PID lama tidak akan pernah
     // memuat libUE4.so).
-    static final int LIB_WAIT_SECONDS = 20; // payload menunggu libUE4 sendiri
+    static final int LIB_WAIT_SECONDS = 120; // JANGAN dipotong: payload lama hanya menunggu 20 dtk lalu thread init mati permanen
     // Inject TIDAK lagi fail-fast. Dulu WatchService (auto-inject) dan tombol Main
     // berebut AtomicBoolean: yang kalah langsung gagal "inject sudah berjalan"
     // walau yang menang kemudian gagal juga, dan tidak ada yang mencoba lagi untuk
@@ -124,7 +124,7 @@ public final class ModInjector {
     /** Langsung buka game yang ditekan + logo floating, tanpa menunggu root/inject. */
     public static boolean openGameNow(Context ctx, GameProfile.Profile profile) {
         setSelectedPackage(ctx, profile.packageName);
-        FloatingLogoService.show(ctx);
+        FloatingLogoService.armForGame(ctx); // ketuk Main: satu-satunya pemicu logo
         WatchService.start(ctx);
         new Thread(() -> { launchGame(ctx, profile.packageName, msg -> { }); FloatingLogoService.show(ctx); }).start(); // jangan blokir UI thread (polling pid/root) saat tombol Main
         return true;
@@ -156,7 +156,7 @@ public final class ModInjector {
                         "Payload ter-inject tapi menu gagal ditampilkan (cmd.json).");
             }
             L.log("Payload belum ter-inject — inject langsung ke proses jalan...");
-            InjectResult r = inject(ctx, pkg, L, 15);
+            InjectResult r = inject(ctx, pkg, L, 60);
             if (r.error != null) {
                 return new PlayResult("gagal", "Inject gagal: " + r.error);
             }
@@ -179,8 +179,8 @@ public final class ModInjector {
             return new PlayResult("gagal", "Game gagal jalan setelah diluncurkan.");
         }
         L.log("PID target: " + pid + ". Tunggu libUE4.so dimuat...");
-            // Tunggu libUE4 hanya sekali di injectLocked (maks 20 dtk), bukan 120+120 dtk.
-        InjectResult r = inject(ctx, pkg, L, 20);
+            // Tunggu libUE4 hanya sekali di injectLocked (maks 120 dtk).
+        InjectResult r = inject(ctx, pkg, L, 60);
         if (r.error != null) {
             return new PlayResult("gagal", "Inject gagal: " + r.error);
         }
@@ -261,14 +261,14 @@ public final class ModInjector {
         }
         boolean locked = false;
         try {
-            locked = INJECT_LOCK.tryLock(240, java.util.concurrent.TimeUnit.SECONDS);
+            locked = INJECT_LOCK.tryLock(420, java.util.concurrent.TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
         if (!locked) {
-            L.log("Inject lain belum selesai setelah 240 dtk; logo floating tetap tampil, coba lagi.");
+            L.log("Inject lain belum selesai setelah 420 dtk; logo floating tetap tampil, coba lagi.");
             return new InjectResult(false, "", false, null,
-                    "inject lain belum selesai setelah 240 detik");
+                    "inject lain belum selesai setelah 420 detik");
         }
         // Kumpulkan semua baris log run ini (tee) — disimpan ke satu file
         // per run oleh LogSaver, agar user bisa kirim log-nya tanpa logcat.
@@ -353,7 +353,9 @@ public final class ModInjector {
         if (!libReady) {
             L.log("libUE4.so belum terdeteksi setelah " + LIB_WAIT_SECONDS
                     + " dtk; lanjut inject (payload ikut menunggu engine). "
-                    + "Logo floating tetap tampil.");
+                    + "Logo floating tetap tampil bila sesi Main aktif.");
+            RootUtil.Result diag = RootUtil.su("for p in $(pidof " + pkg + "); do echo PID=$p; grep -i -E 'ue4|unreal' /proc/$p/maps 2>/dev/null | head -5; done", 5000);
+            L.log("Diagnostik maps: " + (diag.out.isEmpty() ? "(kosong — libUE4 memang belum dimuat)" : diag.out));
         }
         int freshPid = RootUtil.pidOf(pkg);
         if (freshPid > 0 && freshPid != pid) {
@@ -516,7 +518,7 @@ public final class ModInjector {
             }
             if (currentPid > 0) {
                 RootUtil.Result r = RootUtil.su(
-                        "c=0; for p in $(pidof " + pkg + "); do n=$(grep -c -F " + soname + " /proc/$p/maps 2>/dev/null); c=$((c + ${n:-0})); done; echo $c");
+                        "c=0; for p in $(pidof " + pkg + "); do n=$(grep -c -F " + soname + " /proc/$p/maps 2>/dev/null); c=$((c + ${n:-0})); done; if [ $c -eq 0 ]; then for d in /proc/[0-9]*; do cmd=$(tr '\\0' ' ' < $d/cmdline 2>/dev/null); case \"$cmd\" in " + pkg + "* ) n=$(grep -c -F " + soname + " $d/maps 2>/dev/null); c=$((c + ${n:-0}));; esac; done; fi; echo $c", 5000);
                 // Output su bisa berisi baris lain; ambil angka terakhir yang valid.
                 int count = 0;
                 if (r != null && r.out != null) {

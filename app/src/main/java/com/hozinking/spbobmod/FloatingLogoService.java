@@ -59,9 +59,58 @@ public class FloatingLogoService extends Service {
 
     /** Tampilkan logo sekarang juga. Aman dipanggil berkali-kali dari mana saja. */
     public static volatile boolean mainAppForeground = false;
-    public static void hide(Context ctx) { try { ctx.startService(new Intent(ctx, FloatingLogoService.class).setAction("hide")); } catch (Throwable ignored) { } }
+    // Gerbang logo: HANYA boleh tampil setelah pengguna mengetuk tombol
+    // Main yang membuka game (armForGame). Membuka aplikasi injector,
+    // dialog izin, WatchService, atau restart service TIDAK boleh
+    // memunculkan logo. Disimpan di prefs agar sesi game yang sedang
+    // berjalan tetap dikenali bila proses injector di-restart sistem,
+    // dan dimatikan lagi saat kembali ke MainActivity / logo ditutup /
+    // game sudah tidak jalan.
+    private static volatile boolean gameSessionArmed = false;
+    private static volatile boolean serviceRunning = false;
+    private static android.content.SharedPreferences logoPrefs(Context ctx) {
+        return ctx.getSharedPreferences(ModInjector.PREFS, Context.MODE_PRIVATE);
+    }
+    public static boolean isArmedForGame(Context ctx) {
+        if (gameSessionArmed) return true;
+        try { return logoPrefs(ctx).getBoolean("logo_armed", false); }
+        catch (Throwable ignored) { return false; }
+    }
+    public static long armedAtMs(Context ctx) {
+        try { return logoPrefs(ctx).getLong("logo_armed_at", 0L); }
+        catch (Throwable ignored) { return 0L; }
+    }
+    /** Satu-satunya jalan memunculkan logo: ketuk Main -> buka game. */
+    public static void armForGame(Context ctx) { mainAppForeground = false; // game dibuka, injector meninggalkan foreground
+        gameSessionArmed = true;
+        try { logoPrefs(ctx).edit().putBoolean("logo_armed", true)
+                .putLong("logo_armed_at", System.currentTimeMillis()).apply(); }
+        catch (Throwable ignored) { }
+        show(ctx);
+    }
+    /** Matikan gerbang + sembunyikan logo. */
+    public static void disarm(Context ctx) {
+        gameSessionArmed = false;
+        try { logoPrefs(ctx).edit().putBoolean("logo_armed", false).apply(); }
+        catch (Throwable ignored) { }
+        hide(ctx);
+    }
+    public static void hide(Context ctx) {
+        // JANGAN startService bila service belum jalan: itu justru MEMBUAT
+        // service (onCreate -> ensureLoop) dan logo bisa muncul padahal
+        // maksudnya menyembunyikan. Cukup stopService.
+        try {
+            if (!serviceRunning) {
+                showing = false;
+                ctx.stopService(new Intent(ctx, FloatingLogoService.class));
+                return;
+            }
+            ctx.startService(new Intent(ctx, FloatingLogoService.class).setAction("hide"));
+        } catch (Throwable ignored) { }
+    }
     public static void show(Context ctx) {
         if (mainAppForeground) return; // logo hanya di game, bukan aplikasi utama
+        if (!isArmedForGame(ctx)) return; // hanya setelah ketuk Main membuka game
         if (ctx == null) return;
         try {
             Intent i = new Intent(ctx, FloatingLogoService.class).setAction("show");
@@ -70,28 +119,34 @@ public class FloatingLogoService extends Service {
         } catch (Throwable t) {
             // Android 12+ membatasi start FGS dari background. Logo biasanya sudah
             // jalan dari MainActivity/WatchService; jangan sampai pemanggil crash.
-            try { ctx.startService(new Intent(ctx, FloatingLogoService.class)); }
+            try { ctx.startService(new Intent(ctx, FloatingLogoService.class).setAction("show")); }
             catch (Throwable ignored) { }
         }
     }
 
     @Override public void onCreate() {
-        super.onCreate();
+        super.onCreate(); serviceRunning = true;
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         startAsForeground();
         handler.post(ensureLoop);
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        userClosed = intent != null && "hide".equals(intent.getAction()); if (userClosed) { removeView(); return START_STICKY; }
+        boolean showReq = intent != null && "show".equals(intent.getAction());
+        userClosed = !showReq;
+        if (!showReq || mainAppForeground || !isArmedForGame(this)) {
+            // Intent null = restart sistem: jangan memunculkan logo sendiri.
+            // Hanya action "show" dari sesi Main yang boleh menampilkan.
+            removeView(); stopSelf(); return START_NOT_STICKY;
+        }
         startAsForeground();
         ensureView();
-        return START_STICKY;
+        return START_NOT_STICKY;
     }
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
-    @Override public void onDestroy() { showing = false;
+    @Override public void onDestroy() { showing = false; serviceRunning = false;
         handler.removeCallbacksAndMessages(null);
         removeView();
         super.onDestroy();
@@ -99,7 +154,7 @@ public class FloatingLogoService extends Service {
 
     private final Runnable ensureLoop = new Runnable() {
         @Override public void run() {
-            if (!userClosed) ensureView();
+            if (!userClosed && !mainAppForeground && isArmedForGame(FloatingLogoService.this)) ensureView(); else removeView();
             handler.postDelayed(this, 1500);
         }
     };
@@ -137,7 +192,7 @@ public class FloatingLogoService extends Service {
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
     private void ensureView() {
-        if (userClosed || wm == null) return;
+        if (userClosed || wm == null || mainAppForeground || !isArmedForGame(this)) return;
         if (root != null && root.isAttachedToWindow()) {
             root.setVisibility(View.VISIBLE);
             return;
@@ -303,7 +358,7 @@ public class FloatingLogoService extends Service {
             startActivity(i);
         }));
         panel.addView(panelButton("Tutup Logo", v -> {
-            userClosed = true;
+            userClosed = true; gameSessionArmed = false; try { logoPrefs(this).edit().putBoolean("logo_armed", false).apply(); } catch (Throwable ignored) { }
             removeView();
             stopSelf();
         }));

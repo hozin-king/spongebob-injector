@@ -14,6 +14,11 @@ game yang sudah terbukti ada di disassembly.
 > dilakukan. Semua status "terbukti" di bawah artinya **terbukti di disassembly
 > (statis)**, bukan terbukti jalan di perangkat.
 
+## v1.3.2 — logo hanya saat ketuk Main + inject tidak lagi mati menunggu libUE4.so
+
+- Logo floating TIDAK lagi muncul saat aplikasi injector pertama dibuka, saat dialog izin, atau saat WatchService jalan. Logo hanya muncul setelah ketuk tombol **Main** yang membuka game (`armForGame`); kembali ke aplikasi injector, menutup logo, atau game ditutup akan mematikan gerbangnya lagi. `hide()` juga tidak lagi membuat service logo, dan restart service oleh sistem tidak memunculkan logo sendiri.
+- Inject: penyebab log berhenti di "menunggu libUE4.so" adalah batas tunggu yang kependekan di dua sisi — Java hanya menunggu 20 dtk lalu inject, payload hanya menunggu 20 dtk lagi lalu thread init mati permanen (tidak bisa inject ulang di proses yang sama). Sekarang Java menunggu libUE4.so maks 120 dtk (PID di-resolve ulang, fallback scan cmdline, tiap cek `su` diberi timeout 5 dtk agar tidak menggantung), payload menunggu maks 300 dtk dengan status berkala, dan tunggu status payload diperpanjang ke 60 dtk.
+
 ## v1.3.1 — perbaikan menunggu libUE4.so 60/120 detik + logo di aplikasi utama
 
 - Tunggu `libUE4.so` tidak lagi 120+120 detik: dulu `playGame` menunggu 120 dtk lalu `injectLocked` menunggu 120 dtk lagi. Sekarang hanya sekali, maks 20 dtk, lalu inject tetap dicoba karena payload menunggu libUE4 sendiri di dalam game. Deteksi memindai maps semua PID paket game (bukan satu PID saja), log progres tiap 5 dtk.

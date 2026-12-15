@@ -31,6 +31,44 @@ public final class RootUtil {
         return new Result(sb.toString().trim(), code);
     }
 
+    /** su dengan batas waktu: perintah cek (pidof/maps) TIDAK boleh
+     *  menggantung selamanya (mis. prompt su belum dijawab) karena itu
+     *  membuat log berhenti di "menunggu libUE4.so" melewati deadline. */
+    public static Result su(String cmd, long timeoutMs) {
+        StringBuilder sb = new StringBuilder();
+        int code = -1;
+        Process p = null;
+        try {
+            p = new ProcessBuilder("su", "-c", cmd)
+                    .redirectErrorStream(true).start();
+            final Process proc = p;
+            Thread reader = new Thread(() -> {
+                try {
+                    BufferedReader r = new BufferedReader(
+                            new InputStreamReader(proc.getInputStream()));
+                    String line;
+                    while ((line = r.readLine()) != null) {
+                        synchronized (sb) { sb.append(line).append('\n'); }
+                    }
+                    r.close();
+                } catch (Exception ignored) { }
+            });
+            reader.setDaemon(true);
+            reader.start();
+            if (p.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                code = p.exitValue();
+                reader.join(500);
+            } else {
+                p.destroyForcibly();
+                synchronized (sb) { sb.append("TIMEOUT\n"); }
+            }
+        } catch (Exception e) {
+            if (p != null) p.destroyForcibly();
+            synchronized (sb) { sb.append("EXC: ").append(e.getMessage()); }
+        }
+        synchronized (sb) { return new Result(sb.toString().trim(), code); }
+    }
+
     public static boolean isRooted() {
         Result r = su("id");
         return r.code == 0 && r.out.contains("uid=0");
@@ -38,7 +76,7 @@ public final class RootUtil {
 
     /** PID dari package name, atau -1 bila tidak jalan / tidak ketemu. */
     public static int pidOf(String pkg) {
-        Result r = su("pidof " + pkg);
+        Result r = su("pidof " + pkg, 5000);
         if (r.code != 0 || r.out.isEmpty()) return -1;
         try {
             return Integer.parseInt(r.out.split("\\s+")[0]);

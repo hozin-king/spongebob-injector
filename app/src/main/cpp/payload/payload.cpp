@@ -1295,8 +1295,12 @@ static void *init_thread(void *arg) {
     LOGI("payload load, tunggu libUE4.so...");
     uintptr_t base = 0;
     size_t sz = 0;
-    for (int i = 0; i < 40; i++) {
+    // 600 x 0,5 dtk = 300 dtk. DULU 40 x 0,5 = 20 dtk: bila libUE4
+    // baru dimuat setelah itu (loading BFBB lambat), thread init mati
+    // permanen dan payload tidak bisa di-inject ulang di proses yang sama.
+    for (int i = 0; i < 600; i++) {
         if (find_lib("libUE4.so", &base, &sz)) break;
+        if (i > 0 && i % 20 == 0) { LOGI("masih menunggu libUE4.so (%d dtk)...", i / 2); write_status("menunggu libUE4.so"); }
         usleep(500000);
     }
     if (!base) {

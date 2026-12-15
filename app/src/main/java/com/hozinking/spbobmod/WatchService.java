@@ -50,7 +50,7 @@ public class WatchService extends Service {     public static void start(Context
     @Override
     public void onCreate() {
         super.onCreate();
-        if (!FloatingLogoService.isShowing()) FloatingLogoService.show(this);
+        // JANGAN tampilkan logo di sini: WatchService jalan sejak aplikasi dibuka; logo hanya dari tombol Main.
         startFg();
         handler = new Handler(Looper.getMainLooper());
         poller = new Runnable() {
@@ -100,7 +100,7 @@ public class WatchService extends Service {     public static void start(Context
     }
     private void tickLocked() {
         if (injecting) { if (!FloatingLogoService.isShowing()) FloatingLogoService.show(this); return; }
-        // auto-inject mati tidak menghentikan logo: logo harus muncul saat game terpilih dibuka
+        // Logo TIDAK muncul hanya karena game terdeteksi; harus ketuk Main dulu.
 
         boolean anyRunning = false;
         java.util.List<GameProfile.Profile> order = new java.util.ArrayList<>();
@@ -118,7 +118,7 @@ public class WatchService extends Service {     public static void start(Context
                 continue;
             }
             anyRunning = true;
-            // Game terdeteksi: logo floating tampil langsung, sebelum inject.
+            // Game terdeteksi: logo hanya tampil bila sesi Main aktif (show menolak bila belum ketuk Main).
             FloatingLogoService.show(this);
             if (!prefs().getBoolean("auto_inject", true)) continue;
             if (pid == lastPid) continue; // sudah ditangani
@@ -145,7 +145,7 @@ public class WatchService extends Service {     public static void start(Context
                 try {
                     ModInjector.InjectResult r = ModInjector.inject(
                             WatchService.this, fp.packageName,
-                            s -> Log.i(TAG, "[auto " + fp.label + "] " + s), 25);
+                            s -> Log.i(TAG, "[auto " + fp.label + "] " + s), 60);
                     if (r.statusJson != null && !r.statusJson.isEmpty()
                             && r.statusJson.contains("\"injected\":true")) {
                         setLastPid(fp.id, fpid);
@@ -168,10 +168,21 @@ public class WatchService extends Service {     public static void start(Context
             return; // satu game per tick (anti-rebutan attach)
         }
         if (!anyRunning) {
+            if (FloatingLogoService.isArmedForGame(this)
+                    && System.currentTimeMillis() - FloatingLogoService.armedAtMs(this) > 120000) {
+                FloatingLogoService.disarm(this);
+            }
             // Kedua game mati 2x poll beruntun -> hapus jejak .so staging.
             // (Bukan langsung: anti-blip pidof & anti-balapan dengan inject.)
             if (++deadTicks == 2) {
                 cleanupStagingIfGamesDead();
+                // Game sudah ditutup: matikan gerbang logo agar tidak
+                // melayang di home screen. Jeda 120 dtk sejak ketuk Main
+                // agar launch game yang lambat tidak keburu dimatikan.
+                if (FloatingLogoService.isArmedForGame(this)
+                        && System.currentTimeMillis() - FloatingLogoService.armedAtMs(this) > 120000) {
+                    FloatingLogoService.disarm(this);
+                }
             }
         } else {
             deadTicks = 0;
